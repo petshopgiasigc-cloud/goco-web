@@ -11,6 +11,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  PackagePlus,
   PawPrint,
   Receipt,
   RefreshCw,
@@ -18,6 +19,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sun,
+  Truck,
   Users,
   Wallet,
   X,
@@ -45,6 +47,7 @@ import {
   Product,
   ProductBatch,
   ReminderItem,
+  RolePermission,
   ServiceItem,
   ShopSettings,
   SpaStyleItem,
@@ -54,6 +57,7 @@ import {
 } from "@/types/database";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import {
+  DEFAULT_ROLE_PERMISSIONS,
   DEFAULT_SHOP_SETTINGS,
   UnifiedPosLine,
   checkInBoardingRoomInDb,
@@ -66,19 +70,23 @@ import {
   createMultiItemImportInDb,
   createPetInDb,
   createSpaStyleInDb,
+  createStaffRecordInDb,
   createSupplierInDb,
   deleteCashflowEntryInDb,
   deleteProductInDb,
   deleteServiceInDb,
   deleteSpaStyleInDb,
+  deleteSupplierInDb,
   fetchAllGocopetData,
   saveProductInDb,
+  saveRolePermissionsInDb,
   saveServiceInDb,
   saveShopSettingsInDb,
   settleCustomerDebtInDb,
   updateBoardingRoomStatusInDb,
   updateReminderStatusInDb,
   updateStaffCompensationInDb,
+  updateStaffRoleInDb,
   uploadPetPhotoToStorage,
 } from "@/lib/gocopetService";
 import {
@@ -97,22 +105,28 @@ import InvoicesView from "@/components/modules/InvoicesView";
 import CashbookView from "@/components/modules/CashbookView";
 import SpaConsultView from "@/components/modules/SpaConsultView";
 import InventoryView from "@/components/modules/InventoryView";
+import ImportGoodsView from "@/components/modules/ImportGoodsView";
+import SuppliersView from "@/components/modules/SuppliersView";
+import AdminPermissionsView from "@/components/modules/AdminPermissionsView";
 import RemindersView from "@/components/modules/RemindersView";
 import ReportsView from "@/components/modules/ReportsView";
 
 // 4 mục ưu tiên vận hành nhanh ở quầy + nhóm Mở rộng (Phần Thêm)
 const ALL_NAV_ITEMS = [
-  { id: "dashboard", label: "Tổng quan", short: "Tổng quan", icon: LayoutDashboard, group: "primary", adminOnly: false },
-  { id: "pos", label: "POS Bán hàng", short: "Bán hàng", icon: ShoppingBag, group: "primary", adminOnly: false },
-  { id: "appointments", label: "Đặt lịch", short: "Đặt lịch", icon: CalendarClock, group: "primary", adminOnly: false },
-  { id: "customers", label: "Khách & Thú cưng", short: "Khách", icon: Users, group: "primary", adminOnly: false },
-  { id: "invoices", label: "Hóa đơn & Đơn đặt", short: "Hóa đơn", icon: Receipt, group: "more", adminOnly: false },
-  { id: "spa_consult", label: "Tư vấn Spa 3D", short: "Spa 3D", icon: Scissors, group: "more", adminOnly: false },
-  { id: "inventory", label: "Kho & Dịch vụ", short: "Kho", icon: Boxes, group: "more", adminOnly: false },
-  { id: "cashbook", label: "Sổ Quỹ Thu-Chi", short: "Sổ Quỹ", icon: Wallet, group: "more", adminOnly: false },
-  { id: "boarding", label: "Lưu chuồng", short: "Chuồng", icon: Home, group: "more", adminOnly: false },
-  { id: "reminders", label: "Nhắc hẹn", short: "Nhắc hẹn", icon: BellRing, group: "more", adminOnly: false },
-  { id: "reports", label: "Báo cáo & Lương", short: "Báo cáo", icon: BarChart3, group: "more", adminOnly: true },
+  { id: "dashboard", label: "Tổng quan", short: "Tổng quan", icon: LayoutDashboard, group: "primary" },
+  { id: "pos", label: "POS Bán hàng", short: "Bán hàng", icon: ShoppingBag, group: "primary" },
+  { id: "appointments", label: "Đặt lịch", short: "Đặt lịch", icon: CalendarClock, group: "primary" },
+  { id: "customers", label: "Khách & Thú cưng", short: "Khách", icon: Users, group: "primary" },
+  { id: "invoices", label: "Hóa đơn & Đơn đặt", short: "Hóa đơn", icon: Receipt, group: "more" },
+  { id: "spa_consult", label: "Tư vấn Spa 3D", short: "Spa 3D", icon: Scissors, group: "more" },
+  { id: "inventory", label: "Kho & Dịch vụ", short: "Kho", icon: Boxes, group: "more" },
+  { id: "purchasing", label: "Nhập hàng", short: "Nhập hàng", icon: PackagePlus, group: "more" },
+  { id: "suppliers", label: "Nhà cung cấp", short: "NCC", icon: Truck, group: "more" },
+  { id: "cashbook", label: "Sổ Quỹ Thu-Chi", short: "Sổ Quỹ", icon: Wallet, group: "more" },
+  { id: "boarding", label: "Lưu chuồng", short: "Chuồng", icon: Home, group: "more" },
+  { id: "reminders", label: "Nhắc hẹn", short: "Nhắc hẹn", icon: BellRing, group: "more" },
+  { id: "reports", label: "Báo cáo & Lương", short: "Báo cáo", icon: BarChart3, group: "more" },
+  { id: "admin_users", label: "Phân quyền & Tài khoản", short: "Admin", icon: ShieldCheck, group: "more" },
 ];
 
 export default function AppShell() {
@@ -125,6 +139,7 @@ export default function AppShell() {
   const [userId, setUserId] = useState<string | undefined>(undefined);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [userRole, setUserRole] = useState<StaffRole>("admin");
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -146,6 +161,9 @@ export default function AppShell() {
   const [reminders, setReminders] = useState<ReminderItem[]>(INITIAL_REMINDERS);
   const [invoices, setInvoices] = useState<InvoiceRecord[]>(INITIAL_INVOICES);
   const [spaStyles, setSpaStyles] = useState<SpaStyleItem[]>(INITIAL_SPA_STYLES);
+  const [rolePermissions, setRolePermissions] = useState<RolePermission[]>(
+    DEFAULT_ROLE_PERMISSIONS
+  );
   const [shopSettings, setShopSettings] = useState<ShopSettings>(
     DEFAULT_SHOP_SETTINGS
   );
@@ -189,7 +207,7 @@ export default function AppShell() {
       setSyncing(true);
       if (showSkeleton) setInitialLoading(true);
       try {
-        const snap = await fetchAllGocopetData(supabase, userId);
+        const snap = await fetchAllGocopetData(supabase, userId, userEmail);
         if (snap.staff.length > 0) setStaff(snap.staff);
         if (snap.services.length > 0) setServices(snap.services);
         setAppointments(snap.appointments);
@@ -204,6 +222,8 @@ export default function AppShell() {
         setReminders(snap.reminders);
         setInvoices(snap.invoices);
         if (snap.spaStyles.length > 0) setSpaStyles(snap.spaStyles);
+        if (snap.rolePermissions.length > 0)
+          setRolePermissions(snap.rolePermissions);
         setShopSettings(snap.shopSettings);
         setUserRole(snap.currentUserRole);
       } catch (err) {
@@ -235,7 +255,10 @@ export default function AppShell() {
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
+      (event, session) => {
+        if (event === "PASSWORD_RECOVERY") {
+          setIsPasswordRecovery(true);
+        }
         setUserEmail(session?.user?.email ?? null);
         setUserId(session?.user?.id);
       }
@@ -400,28 +423,32 @@ export default function AppShell() {
     customerId: string;
     petId: string;
     vetId: string;
+    visitDate?: string;
     recordType: "exam" | "vaccine" | "deworm" | "spa_note";
     diagnosis: string;
     medicineOrVaccine: string;
     nextDueDate: string;
+    notes?: string;
   }) => {
     if (!isLiveSupabase) {
       const cus = customers.find((c) => c.id === payload.customerId);
       const pet = cus?.pets.find((p) => p.id === payload.petId);
       const vet = staff.find((s) => s.id === payload.vetId);
+      const vDate = payload.visitDate || new Date().toISOString().slice(0, 10);
       setMedicalRecords((prev) => [
         {
           id: `mr-${Date.now()}`,
           petId: payload.petId,
           petName: pet?.name ?? "Bé",
           ownerName: cus?.fullName ?? "",
-          visitDate: new Date().toLocaleDateString("vi-VN"),
-          visitDateIso: new Date().toISOString().slice(0, 10),
+          visitDate: new Date(vDate).toLocaleDateString("vi-VN"),
+          visitDateIso: vDate,
           type: payload.recordType,
           vetName: vet?.fullName ?? "Bác sĩ",
           diagnosis: payload.diagnosis,
           medicineOrVaccine: payload.medicineOrVaccine,
           nextDueDate: payload.nextDueDate || undefined,
+          notes: payload.notes,
         },
         ...prev,
       ]);
@@ -1006,6 +1033,85 @@ export default function AppShell() {
     }
   };
 
+  const handleDeleteSupplier = async (id: string) => {
+    setSuppliers((prev) => prev.filter((s) => s.id !== id));
+    pushToast("Đã xóa nhà cung cấp");
+    if (!isLiveSupabase) return;
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await deleteSupplierInDb(supabase, id);
+    } catch {
+      pushToast("Lỗi xóa nhà cung cấp.", "error");
+    }
+  };
+
+  const handleSaveRolePermission = async (
+    role: StaffRole,
+    label: string,
+    allowedTabs: string[]
+  ) => {
+    setRolePermissions((prev) =>
+      prev.map((rp) => (rp.role === role ? { ...rp, allowedTabs } : rp))
+    );
+    pushToast(`Đã cập nhật quyền hiển thị cho ${label}`);
+    if (!isLiveSupabase) return;
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await saveRolePermissionsInDb(supabase, role, label, allowedTabs);
+    } catch {
+      pushToast("Lỗi lưu phân quyền.", "error");
+    }
+  };
+
+  const handleCreateStaffAccount = async (payload: {
+    fullName: string;
+    email: string;
+    phone: string;
+    role: StaffRole;
+  }) => {
+    if (!isLiveSupabase) {
+      setStaff((prev) => [
+        ...prev,
+        {
+          id: `st-${Date.now()}`,
+          fullName: payload.fullName,
+          email: payload.email,
+          phone: payload.phone,
+          role: payload.role,
+          avatarColor: "#2563eb",
+        },
+      ]);
+      pushToast(`Đã tạo tài khoản ${payload.fullName}`);
+      return;
+    }
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await createStaffRecordInDb(supabase, payload);
+      await syncFromSupabase(false);
+      pushToast(`Đã tạo tài khoản ${payload.fullName} (${payload.email})`);
+    } catch {
+      pushToast("Lỗi tạo tài khoản nhân viên.", "error");
+    }
+  };
+
+  const handleUpdateStaffRole = async (staffId: string, role: StaffRole) => {
+    setStaff((prev) =>
+      prev.map((s) => (s.id === staffId ? { ...s, role } : s))
+    );
+    pushToast("Đã thay đổi vai trò nhân viên");
+    if (!isLiveSupabase) return;
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await updateStaffRoleInDb(supabase, staffId, role);
+    } catch {
+      pushToast("Lỗi đổi vai trò.", "error");
+    }
+  };
+
   if (authChecking) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6 dark:bg-slate-950">
@@ -1016,17 +1122,30 @@ export default function AppShell() {
     );
   }
 
-  if (supabaseReady && !userEmail && !demoMode) {
+  if ((supabaseReady && !userEmail && !demoMode) || isPasswordRecovery) {
     return (
       <LoginScreen
+        isPasswordRecovery={isPasswordRecovery}
         onLoginSuccess={() => setDemoMode(false)}
         onEnterDemo={() => setDemoMode(true)}
+        onPasswordUpdated={() => setIsPasswordRecovery(false)}
       />
     );
   }
 
-  const navItems = ALL_NAV_ITEMS.filter(
-    (item) => !item.adminOnly || userRole === "admin"
+  const activeRolePerm = rolePermissions.find((rp) => rp.role === userRole);
+  const allowedTabs =
+    userRole === "admin"
+      ? ALL_NAV_ITEMS.map((n) => n.id)
+      : activeRolePerm?.allowedTabs ?? [
+          "dashboard",
+          "pos",
+          "appointments",
+          "customers",
+        ];
+
+  const navItems = ALL_NAV_ITEMS.filter((item) =>
+    allowedTabs.includes(item.id)
   );
   const primaryNavItems = navItems.filter((item) => item.group === "primary");
   const moreNavItems = navItems.filter((item) => item.group === "more");
@@ -1323,6 +1442,20 @@ export default function AppShell() {
                   onCreateMultiImport={handleCreateMultiImport}
                 />
               )}
+              {activeTab === "purchasing" && (
+                <ImportGoodsView
+                  products={products}
+                  suppliers={suppliers}
+                  onCreateMultiImport={handleCreateMultiImport}
+                />
+              )}
+              {activeTab === "suppliers" && (
+                <SuppliersView
+                  suppliers={suppliers}
+                  onCreateSupplier={handleCreateSupplier}
+                  onDeleteSupplier={handleDeleteSupplier}
+                />
+              )}
               {activeTab === "cashbook" && (
                 <CashbookView
                   cashflowEntries={cashflowEntries}
@@ -1337,7 +1470,7 @@ export default function AppShell() {
                   onUpdateStatus={handleUpdateReminderStatus}
                 />
               )}
-              {activeTab === "reports" && userRole === "admin" && (
+              {activeTab === "reports" && (
                 <ReportsView
                   invoices={invoices}
                   products={products}
@@ -1347,6 +1480,15 @@ export default function AppShell() {
                   onCreateCashflow={handleCreateCashflow}
                   onDeleteCashflow={handleDeleteCashflow}
                   onUpdateStaffComp={handleUpdateStaffComp}
+                />
+              )}
+              {activeTab === "admin_users" && userRole === "admin" && (
+                <AdminPermissionsView
+                  staff={staff}
+                  rolePermissions={rolePermissions}
+                  onSaveRolePermission={handleSaveRolePermission}
+                  onCreateStaffAccount={handleCreateStaffAccount}
+                  onUpdateStaffRole={handleUpdateStaffRole}
                 />
               )}
             </PageTransition>

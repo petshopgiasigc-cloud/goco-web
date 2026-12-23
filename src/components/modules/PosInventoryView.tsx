@@ -33,6 +33,7 @@ import {
 import { UnifiedPosLine } from "@/lib/gocopetService";
 import { formatVnd } from "@/data/mockData";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
+import SearchableAutocomplete from "@/components/ui/SearchableAutocomplete";
 
 interface PosInventoryViewProps {
   products: Product[];
@@ -309,38 +310,41 @@ export default function PosInventoryView({
       {/* 1. ĐẦU TRANG CỐ ĐỊNH: THÔNG TIN KHÁCH HÀNG + TAG ĐƠN + BỆNH ÁN */}
       <div className="glass-surface sticky top-16 z-20 rounded-2xl border border-slate-200/90 p-3.5 shadow-sm sm:p-4 dark:border-slate-800">
         <div className="flex flex-col gap-3">
-          {/* Hàng 1: Chọn khách hàng + Cài VietQR */}
+          {/* Hàng 1: Tìm & chọn khách hàng bằng bàn phím (gợi ý) + Cài VietQR */}
           <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <User className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-blue-500" />
-              <select
-                value={selectedCustomerId}
-                onChange={(e) => {
-                  const cid = e.target.value;
-                  setSelectedCustomerId(cid);
-                  const c = customers.find((x) => x.id === cid);
-                  setMedPetId(c?.pets[0]?.id ?? "");
-                }}
-                className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              >
-                <option value="">Khách lẻ vãng lai (Chọn khách hàng...)</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.fullName} — {c.phone}
-                    {(c.debtAmount ?? 0) > 0
-                      ? ` [Nợ ${formatVnd(c.debtAmount ?? 0)}]`
-                      : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <SearchableAutocomplete
+              className="flex-1"
+              options={customers.map((c) => ({
+                id: c.id,
+                label: `${c.fullName} — ${c.phone}`,
+                subLabel:
+                  c.pets.length > 0
+                    ? `Bé: ${c.pets.map((p) => p.name).join(", ")}`
+                    : "Chưa có thú cưng",
+                badge:
+                  (c.debtAmount ?? 0) > 0
+                    ? `Nợ ${formatVnd(c.debtAmount ?? 0)}`
+                    : undefined,
+                searchKeywords: `${c.phone} ${c.pets
+                  .map((p) => p.name)
+                  .join(" ")}`,
+              }))}
+              value={selectedCustomerId}
+              onChange={(cid) => {
+                setSelectedCustomerId(cid);
+                const c = customers.find((x) => x.id === cid);
+                setMedPetId(c?.pets[0]?.id ?? "");
+              }}
+              placeholder="Gõ tên khách, SĐT hoặc tên thú cưng..."
+              emptyText="Không tìm thấy khách — để trống cho Khách lẻ"
+            />
             <button
               onClick={() => {
                 setDraftSettings(shopSettings);
                 setOpenSettingsModal(true);
               }}
               title="Cài đặt VietQR & Hóa đơn"
-              className="btn-press shrink-0 rounded-xl border border-slate-200 bg-white p-2.5 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              className="btn-press h-10 shrink-0 rounded-xl border border-slate-200 bg-white px-3 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
               <Settings className="h-4 w-4" />
             </button>
@@ -370,92 +374,81 @@ export default function PosInventoryView({
             </div>
           )}
 
-          {/* Hàng 2: Tag Hóa đơn/Đặt hàng + Tag Mua hàng/Khám bệnh (Cuộn ngang gọn trên mobile) */}
-          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5">
-            <div className="inline-flex shrink-0 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
-              <button
-                onClick={() => {
-                  setDocType("invoice");
-                  if (serviceTag === "delivery" || serviceTag === "surgery") {
-                    setServiceTag("retail");
-                  }
-                }}
-                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                  docType === "invoice"
-                    ? "bg-blue-600 text-white shadow-2xs"
-                    : "text-slate-600 dark:text-slate-300"
-                }`}
-              >
-                <Receipt className="h-3.5 w-3.5" />
-                Hóa đơn
-              </button>
-              <button
-                onClick={() => {
-                  setDocType("order");
-                  if (serviceTag === "retail") setServiceTag("delivery");
-                }}
-                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                  docType === "order"
-                    ? "bg-amber-500 text-white shadow-2xs"
-                    : "text-slate-600 dark:text-slate-300"
-                }`}
-              >
-                <ClipboardList className="h-3.5 w-3.5" />
-                Đặt hàng / Lịch mổ
-              </button>
-            </div>
+          {/* Hàng 2 (Trên): Hóa đơn | Đặt hàng | Đặt lịch mổ */}
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+            <button
+              onClick={() => {
+                setDocType("invoice");
+                if (serviceTag === "delivery" || serviceTag === "surgery") {
+                  setServiceTag("retail");
+                }
+              }}
+              className={`btn-press inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg py-1.5 text-xs font-bold transition ${
+                docType === "invoice"
+                  ? "bg-blue-600 text-white shadow-2xs"
+                  : "text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              <Receipt className="h-3.5 w-3.5 shrink-0" />
+              Hóa đơn
+            </button>
+            <button
+              onClick={() => {
+                setDocType("order");
+                setServiceTag("delivery");
+              }}
+              className={`btn-press inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg py-1.5 text-xs font-bold transition ${
+                docType === "order" && serviceTag !== "surgery"
+                  ? "bg-amber-500 text-white shadow-2xs"
+                  : "text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              <ClipboardList className="h-3.5 w-3.5 shrink-0" />
+              Đặt hàng
+            </button>
+            <button
+              onClick={() => {
+                setDocType("order");
+                setServiceTag("surgery");
+              }}
+              className={`btn-press inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg py-1.5 text-xs font-bold transition ${
+                docType === "order" && serviceTag === "surgery"
+                  ? "bg-rose-600 text-white shadow-2xs"
+                  : "text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              <Stethoscope className="h-3.5 w-3.5 shrink-0" />
+              Đặt lịch mổ
+            </button>
+          </div>
 
-            <div className="inline-flex shrink-0 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
-              {docType === "invoice" ? (
-                <>
-                  <button
-                    onClick={() => setServiceTag("retail")}
-                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                      serviceTag === "retail"
-                        ? "bg-slate-900 text-white dark:bg-sky-600"
-                        : "text-slate-600 dark:text-slate-300"
-                    }`}
-                  >
-                    <ShoppingBag className="h-3.5 w-3.5" />
-                    Mua hàng
-                  </button>
-                  <button
-                    onClick={() => setServiceTag("medical")}
-                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                      serviceTag === "medical"
-                        ? "bg-violet-600 text-white"
-                        : "text-slate-600 dark:text-slate-300"
-                    }`}
-                  >
-                    <Stethoscope className="h-3.5 w-3.5" />
-                    Khám bệnh
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    onClick={() => setServiceTag("delivery")}
-                    className={`whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                      serviceTag === "delivery"
-                        ? "bg-slate-900 text-white dark:bg-sky-600"
-                        : "text-slate-600 dark:text-slate-300"
-                    }`}
-                  >
-                    Đặt giao hàng
-                  </button>
-                  <button
-                    onClick={() => setServiceTag("surgery")}
-                    className={`whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                      serviceTag === "surgery"
-                        ? "bg-rose-600 text-white"
-                        : "text-slate-600 dark:text-slate-300"
-                    }`}
-                  >
-                    Đặt lịch mổ
-                  </button>
-                </>
-              )}
-            </div>
+          {/* Hàng 3 (Dưới): Mua hàng | Khám bệnh */}
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+            <button
+              onClick={() => {
+                if (docType === "invoice") setServiceTag("retail");
+                else setServiceTag("delivery");
+              }}
+              className={`btn-press inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg py-1.5 text-xs font-bold transition ${
+                serviceTag === "retail" || serviceTag === "delivery"
+                  ? "bg-slate-900 text-white dark:bg-sky-600"
+                  : "text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              <ShoppingBag className="h-3.5 w-3.5 shrink-0" />
+              Mua hàng
+            </button>
+            <button
+              onClick={() => setServiceTag("medical")}
+              className={`btn-press inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg py-1.5 text-xs font-bold transition ${
+                serviceTag === "medical" || serviceTag === "surgery"
+                  ? "bg-violet-600 text-white"
+                  : "text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              <Stethoscope className="h-3.5 w-3.5 shrink-0" />
+              Khám bệnh
+            </button>
           </div>
 
           {/* Nếu chọn Tag Khám bệnh → hiện gọn khung ghi nhanh bệnh án */}

@@ -11,6 +11,7 @@ import {
   Product,
   ProductBatch,
   ReminderItem,
+  RolePermission,
   ServiceItem,
   ShopSettings,
   SpaStyleItem,
@@ -35,6 +36,7 @@ export interface GocopetSnapshot {
   invoices: InvoiceRecord[];
   packages: CustomerPackage[];
   spaStyles: SpaStyleItem[];
+  rolePermissions: RolePermission[];
   shopSettings: ShopSettings;
   currentUserRole: StaffRole;
 }
@@ -68,9 +70,90 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
 /**
  * Tải song song toàn bộ dữ liệu bằng Promise.all để tốc độ phản hồi nhanh nhất
  */
+export const DEFAULT_ROLE_PERMISSIONS: RolePermission[] = [
+  {
+    role: "admin",
+    label: "Quản trị hệ thống (Admin)",
+    allowedTabs: [
+      "dashboard",
+      "pos",
+      "appointments",
+      "customers",
+      "invoices",
+      "spa_consult",
+      "inventory",
+      "purchasing",
+      "suppliers",
+      "cashbook",
+      "boarding",
+      "reminders",
+      "reports",
+      "admin_users",
+    ],
+  },
+  {
+    role: "owner",
+    label: "Chủ shop",
+    allowedTabs: [
+      "dashboard",
+      "pos",
+      "appointments",
+      "customers",
+      "invoices",
+      "spa_consult",
+      "inventory",
+      "purchasing",
+      "suppliers",
+      "cashbook",
+      "boarding",
+      "reminders",
+      "reports",
+    ],
+  },
+  {
+    role: "vet",
+    label: "Bác sĩ thú y",
+    allowedTabs: [
+      "dashboard",
+      "pos",
+      "appointments",
+      "customers",
+      "invoices",
+      "boarding",
+      "reminders",
+    ],
+  },
+  {
+    role: "groomer",
+    label: "Nhân viên cắt tỉa (Spa)",
+    allowedTabs: [
+      "dashboard",
+      "appointments",
+      "customers",
+      "spa_consult",
+      "boarding",
+    ],
+  },
+  {
+    role: "cashier",
+    label: "Thu ngân / Bán hàng",
+    allowedTabs: [
+      "dashboard",
+      "pos",
+      "appointments",
+      "customers",
+      "invoices",
+      "inventory",
+      "cashbook",
+      "reminders",
+    ],
+  },
+];
+
 export async function fetchAllGocopetData(
   supabase: SupabaseClient,
-  userId?: string
+  userId?: string,
+  userEmail?: string | null
 ): Promise<GocopetSnapshot> {
   const [
     staffRes,
@@ -92,11 +175,12 @@ export async function fetchAllGocopetData(
     invLogsRes,
     cashflowRes,
     spaStylesRes,
+    rolePermsRes,
   ] = await Promise.all([
     supabase
       .from("staff")
       .select(
-        "id, user_id, full_name, role, phone, avatar_color, base_salary, commission_rate"
+        "id, user_id, full_name, role, email, phone, avatar_color, base_salary, commission_rate"
       )
       .eq("is_active", true)
       .order("created_at"),
@@ -123,7 +207,7 @@ export async function fetchAllGocopetData(
     supabase
       .from("medical_records")
       .select(
-        "id, pet_id, vet_id, visit_date, record_type, diagnosis, vaccine_or_medicine, next_due_date"
+        "id, pet_id, vet_id, visit_date, record_type, diagnosis, vaccine_or_medicine, next_due_date, notes"
       )
       .order("visit_date", { ascending: false }),
     supabase
@@ -194,6 +278,7 @@ export async function fetchAllGocopetData(
         "id, breed, style_name, description, estimated_price, duration_minutes, image_url, is_3d"
       )
       .order("created_at", { ascending: false }),
+    supabase.from("role_permissions").select("role, label, allowed_tabs"),
   ]);
 
   const rawStaff = staffRes.data ?? [];
@@ -201,6 +286,7 @@ export async function fetchAllGocopetData(
     id: s.id,
     fullName: s.full_name,
     role: s.role,
+    email: s.email ?? undefined,
     phone: s.phone ?? "",
     avatarColor: s.avatar_color ?? "#0284c7",
     baseSalary: Number(s.base_salary ?? 7000000),
@@ -215,11 +301,16 @@ export async function fetchAllGocopetData(
     durationMinutes: Number(s.duration_minutes ?? 30),
   }));
 
-  const matchedStaff = userId
-    ? rawStaff.find((s) => s.user_id === userId)
-    : undefined;
+  const normalizedEmail = userEmail?.trim().toLowerCase();
+  const matchedStaff =
+    rawStaff.find((s) => userId && s.user_id === userId) ??
+    rawStaff.find(
+      (s) => normalizedEmail && s.email?.toLowerCase() === normalizedEmail
+    );
   const currentUserRole: StaffRole =
-    (matchedStaff?.role as StaffRole) ?? "admin";
+    normalizedEmail === "tamfa0x@gmail.com"
+      ? "admin"
+      : ((matchedStaff?.role as StaffRole) ?? "admin");
 
   const staffMap = new Map(staff.map((s) => [s.id, s]));
   const serviceMap = new Map(services.map((s) => [s.id, s]));
@@ -298,6 +389,7 @@ export async function fetchAllGocopetData(
       diagnosis: m.diagnosis ?? "",
       medicineOrVaccine: m.vaccine_or_medicine ?? "",
       nextDueDate: m.next_due_date ? formatDateVi(m.next_due_date) : undefined,
+      notes: m.notes ?? undefined,
     };
   });
 
@@ -470,6 +562,15 @@ export async function fetchAllGocopetData(
     is3d: Boolean(s.is_3d),
   }));
 
+  const rolePermissions: RolePermission[] =
+    (rolePermsRes.data ?? []).length > 0
+      ? (rolePermsRes.data ?? []).map((rp) => ({
+          role: rp.role as StaffRole,
+          label: rp.label,
+          allowedTabs: rp.allowed_tabs ?? [],
+        }))
+      : DEFAULT_ROLE_PERMISSIONS;
+
   return {
     staff,
     services,
@@ -486,6 +587,7 @@ export async function fetchAllGocopetData(
     invoices,
     packages,
     spaStyles,
+    rolePermissions,
     shopSettings,
     currentUserRole,
   };
@@ -559,19 +661,23 @@ export async function createMedicalRecordInDb(
     customerId: string;
     petId: string;
     vetId?: string;
+    visitDate?: string;
     recordType: "exam" | "vaccine" | "deworm" | "spa_note";
     diagnosis: string;
     medicineOrVaccine: string;
     nextDueDate?: string;
+    notes?: string;
   }
 ) {
   const { error } = await supabase.from("medical_records").insert({
     pet_id: payload.petId,
     vet_id: payload.vetId || null,
+    visit_date: payload.visitDate || new Date().toISOString().slice(0, 10),
     record_type: payload.recordType,
     diagnosis: payload.diagnosis.trim(),
     vaccine_or_medicine: payload.medicineOrVaccine.trim(),
     next_due_date: payload.nextDueDate || null,
+    notes: payload.notes?.trim() || null,
   });
   if (error) throw error;
 
@@ -1219,6 +1325,70 @@ export async function updateStaffCompensationInDb(
       base_salary: baseSalary,
       commission_rate: commissionRate,
     })
+    .eq("id", staffId);
+  if (error) throw error;
+}
+
+export async function deleteSupplierInDb(
+  supabase: SupabaseClient,
+  supplierId: string
+) {
+  const { error } = await supabase
+    .from("suppliers")
+    .delete()
+    .eq("id", supplierId);
+  if (error) throw error;
+}
+
+export async function saveRolePermissionsInDb(
+  supabase: SupabaseClient,
+  role: StaffRole,
+  label: string,
+  allowedTabs: string[]
+) {
+  const { error } = await supabase.from("role_permissions").upsert({
+    role,
+    label,
+    allowed_tabs: allowedTabs,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw error;
+}
+
+export async function createStaffRecordInDb(
+  supabase: SupabaseClient,
+  payload: {
+    fullName: string;
+    email: string;
+    phone: string;
+    role: StaffRole;
+  }
+) {
+  const colors: Record<StaffRole, string> = {
+    admin: "#2563eb",
+    owner: "#0284c7",
+    vet: "#7c3aed",
+    groomer: "#ec4899",
+    cashier: "#f59e0b",
+  };
+  const { error } = await supabase.from("staff").insert({
+    full_name: payload.fullName.trim(),
+    email: payload.email.trim().toLowerCase(),
+    phone: payload.phone.trim() || null,
+    role: payload.role,
+    avatar_color: colors[payload.role],
+  });
+  if (error) throw error;
+}
+
+export async function updateStaffRoleInDb(
+  supabase: SupabaseClient,
+  staffId: string,
+  role: StaffRole
+) {
+  const { error } = await supabase
+    .from("staff")
+    .update({ role })
     .eq("id", staffId);
   if (error) throw error;
 }

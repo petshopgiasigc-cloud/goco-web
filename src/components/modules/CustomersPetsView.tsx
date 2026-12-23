@@ -14,6 +14,7 @@ import {
 import { Customer, MedicalRecord, StaffMember } from "@/types/database";
 import { formatVnd } from "@/data/mockData";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
+import SearchableAutocomplete from "@/components/ui/SearchableAutocomplete";
 
 interface CustomersPetsViewProps {
   customers: Customer[];
@@ -38,10 +39,12 @@ interface CustomersPetsViewProps {
     customerId: string;
     petId: string;
     vetId: string;
+    visitDate: string;
     recordType: "exam" | "vaccine" | "deworm" | "spa_note";
     diagnosis: string;
     medicineOrVaccine: string;
     nextDueDate: string;
+    notes: string;
   }) => Promise<void>;
 }
 
@@ -86,12 +89,16 @@ export default function CustomersPetsView({
   // Medical record form
   const [medPetId, setMedPetId] = useState("");
   const [medVetId, setMedVetId] = useState(staff[0]?.id ?? "");
+  const [medVisitDate, setMedVisitDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
   const [medType, setMedType] = useState<
     "exam" | "vaccine" | "deworm" | "spa_note"
   >("vaccine");
   const [medDiagnosis, setMedDiagnosis] = useState("");
   const [medMedicine, setMedMedicine] = useState("");
   const [medNextDue, setMedNextDue] = useState("");
+  const [medNotes, setMedNotes] = useState("");
 
   const filtered = customers.filter((c) => {
     const matchQuery =
@@ -181,14 +188,17 @@ export default function CustomersPetsView({
         customerId: selectedCustomer.id,
         petId: targetPetId,
         vetId: medVetId,
+        visitDate: medVisitDate,
         recordType: medType,
         diagnosis: medDiagnosis,
         medicineOrVaccine: medMedicine,
         nextDueDate: medNextDue,
+        notes: medNotes,
       });
       setMedDiagnosis("");
       setMedMedicine("");
       setMedNextDue("");
+      setMedNotes("");
       setOpenMedicalModal(false);
     } finally {
       setSubmitting(false);
@@ -196,30 +206,36 @@ export default function CustomersPetsView({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-24">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-white">
             Khách hàng, Thú cưng & Sổ Bệnh án
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Quản lý hồ sơ chủ nuôi, ảnh thú cưng, bệnh án/tiêm phòng và tự động
-            tạo lịch nhắc hẹn.
+            Gõ tên khách, SĐT hoặc tên bé để tìm nhanh → bấm thanh Ghi Bệnh án
+            cố định bên dưới.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 sm:w-64 sm:flex-none">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Tìm tên chủ, SĐT, tên bé..."
-              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-            />
-          </div>
+          <SearchableAutocomplete
+            className="flex-1 sm:w-72 sm:flex-none"
+            options={customers.map((c) => ({
+              id: c.id,
+              label: c.fullName,
+              subLabel: `${c.phone} • ${c.pets.map((p) => p.name).join(", ")}`,
+              badge: `${c.pets.length} bé`,
+              searchKeywords: `${c.phone} ${c.pets.map((p) => p.name).join(" ")}`,
+            }))}
+            value={selectedCustomer?.id ?? ""}
+            onChange={(cid) => {
+              if (cid) setSelectedCustomerId(cid);
+            }}
+            placeholder="Gõ tên chủ, SĐT hoặc tên bé..."
+          />
           <button
             onClick={() => setOpenCustomerModal(true)}
-            className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700"
+            className="btn-press inline-flex h-10 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700"
           >
             <UserPlus className="h-4 w-4" />
             Thêm khách
@@ -450,6 +466,11 @@ export default function CustomersPetsView({
                         {rec.nextDueDate && (
                           <p className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
                             Hẹn tái khám / nhắc lại: {rec.nextDueDate}
+                          </p>
+                        )}
+                        {rec.notes && (
+                          <p className="mt-1 text-[11px] italic text-slate-500 dark:text-slate-400">
+                            Ghi chú: {rec.notes}
                           </p>
                         )}
                       </div>
@@ -716,15 +737,42 @@ export default function CustomersPetsView({
             />
           </div>
 
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Ngày chích / khám *
+              </label>
+              <input
+                type="date"
+                required
+                value={medVisitDate}
+                onChange={(e) => setMedVisitDate(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Ngày tái khám / tái chủng
+              </label>
+              <input
+                type="date"
+                value={medNextDue}
+                onChange={(e) => setMedNextDue(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+          </div>
+
           <div>
             <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Ngày hẹn tái chủng / tái khám (Tự động đẩy sang tab Nhắc hẹn)
+              Ghi chú thêm (phản ứng sau tiêm, dặn dò chủ nuôi...)
             </label>
-            <input
-              type="date"
-              value={medNextDue}
-              onChange={(e) => setMedNextDue(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            <textarea
+              rows={2}
+              value={medNotes}
+              onChange={(e) => setMedNotes(e.target.value)}
+              placeholder="VD: Kiêng tắm 7 ngày sau tiêm vaccine..."
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </div>
 
@@ -737,6 +785,37 @@ export default function CustomersPetsView({
           </button>
         </form>
       </SpringModal>
+
+      {/* THANH CỐ ĐỊNH DƯỚI ĐÁY CHO BÁC SĨ: GHI NHANH BỆNH ÁN & LỊCH SỬ VACCINE */}
+      {selectedCustomer && (
+        <div className="fixed inset-x-0 bottom-[62px] z-30 px-3 lg:bottom-4 lg:left-64 lg:px-8">
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 rounded-2xl border border-violet-500/30 bg-slate-900/95 px-4 py-3 text-white shadow-xl backdrop-blur-md">
+            <div className="min-w-0">
+              <p className="truncate text-xs font-bold text-white">
+                <FileHeart className="mr-1.5 inline h-4 w-4 text-violet-400" />
+                {selectedCustomer.fullName}
+                {selectedCustomer.pets.length > 0
+                  ? ` (${selectedCustomer.pets.map((p) => p.name).join(", ")})`
+                  : " (Chưa có thú cưng)"}
+              </p>
+              <p className="truncate text-[11px] text-slate-300">
+                Chọn nhanh khách / bé ở trên để ghi Bệnh án, lịch sử Vaccine &
+                tái khám
+              </p>
+            </div>
+            <button
+              disabled={selectedCustomer.pets.length === 0}
+              onClick={() => {
+                setMedPetId(selectedCustomer.pets[0]?.id ?? "");
+                setOpenMedicalModal(true);
+              }}
+              className="btn-press inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-violet-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-violet-500 disabled:opacity-40"
+            >
+              <Syringe className="h-4 w-4" />+ Ghi Bệnh án / Vaccine
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

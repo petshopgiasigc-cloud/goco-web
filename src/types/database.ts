@@ -1,13 +1,20 @@
-export type StaffRole = "admin" | "vet" | "groomer" | "cashier";
+export type StaffRole = "admin" | "owner" | "vet" | "groomer" | "cashier";
 
 export interface StaffMember {
   id: string;
   fullName: string;
   role: StaffRole;
+  email?: string;
   phone: string;
   avatarColor: string;
   baseSalary?: number;
   commissionRate?: number;
+}
+
+export interface RolePermission {
+  role: StaffRole;
+  label: string;
+  allowedTabs: string[];
 }
 
 export interface ServiceItem {
@@ -72,6 +79,7 @@ export interface MedicalRecord {
   diagnosis: string;
   medicineOrVaccine: string;
   nextDueDate?: string;
+  notes?: string;
 }
 
 export interface BoardingRoom {
