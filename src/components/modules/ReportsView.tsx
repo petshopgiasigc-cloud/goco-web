@@ -29,8 +29,8 @@ import {
   Product,
   StaffMember,
 } from "@/types/database";
-import { MONTHLY_REPORTS, formatVnd } from "@/data/mockData";
-import { AnimatedNumber, SpringModal } from "@/components/ui/MotionPrimitives";
+import { formatVnd } from "@/data/mockData";
+import { SpringModal } from "@/components/ui/MotionPrimitives";
 
 interface ReportsViewProps {
   invoices: InvoiceRecord[];
@@ -124,7 +124,45 @@ export default function ReportsView({
     new Date().toISOString().slice(0, 10)
   );
 
-  const latest = MONTHLY_REPORTS[MONTHLY_REPORTS.length - 1];
+  // Tính biểu đồ Thu - Chi thực tế theo tháng từ dữ liệu Supabase
+  const monthlyMap = new Map<
+    string,
+    { month: string; revenueMillion: number; expenseMillion: number }
+  >();
+  for (const inv of invoices) {
+    if (inv.status !== "paid") continue;
+    const mk = inv.createdDateIso.slice(0, 7);
+    const cur = monthlyMap.get(mk) ?? {
+      month: mk,
+      revenueMillion: 0,
+      expenseMillion: 0,
+    };
+    cur.revenueMillion = Number(
+      (cur.revenueMillion + inv.totalAmount / 1000000).toFixed(2)
+    );
+    monthlyMap.set(mk, cur);
+  }
+  for (const cf of cashflowEntries) {
+    const mk = cf.entryDateIso.slice(0, 7);
+    const cur = monthlyMap.get(mk) ?? {
+      month: mk,
+      revenueMillion: 0,
+      expenseMillion: 0,
+    };
+    if (cf.entryType === "income") {
+      cur.revenueMillion = Number(
+        (cur.revenueMillion + cf.amount / 1000000).toFixed(2)
+      );
+    } else {
+      cur.expenseMillion = Number(
+        (cur.expenseMillion + cf.amount / 1000000).toFixed(2)
+      );
+    }
+    monthlyMap.set(mk, cur);
+  }
+  const chartData = Array.from(monthlyMap.values()).sort((a, b) =>
+    a.month.localeCompare(b.month)
+  );
 
   // Tổng hợp Sổ Thu-Chi
   const filteredCashflow = cashflowEntries.filter((e) => {
@@ -286,7 +324,7 @@ export default function ReportsView({
                 {formatVnd(totalIncomeAll)}
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                Tỉ lệ khách quay lại: {latest.returnRate}%
+                Tổng hóa đơn đã thu: {invoices.filter((i) => i.status === "paid").length}
               </p>
             </div>
             <div className="card-interactive rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
@@ -297,7 +335,7 @@ export default function ReportsView({
                 {formatVnd(totalExpense)}
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                Chi phí Ads tháng {latest.month}: {latest.adSpendMillion}tr
+                {cashflowEntries.filter((c) => c.entryType === "expense").length} phiếu chi
               </p>
             </div>
             <div className="card-interactive rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
@@ -314,8 +352,7 @@ export default function ReportsView({
                 {formatVnd(netProfit)}
               </p>
               <p className="mt-1 text-xs text-emerald-600 dark:text-emerald-400">
-                <AnimatedNumber value={latest.returnRate} suffix="%" /> khách cũ
-                quay lại
+                Số liệu thực tế từ Supabase
               </p>
             </div>
           </div>
@@ -323,67 +360,79 @@ export default function ReportsView({
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
               <h3 className="mb-4 text-sm font-bold text-slate-900 dark:text-white">
-                Tỉ lệ khách quay lại theo tháng (%)
+                Doanh thu thực tế theo tháng (triệu VNĐ)
               </h3>
               <div className="h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={MONTHLY_REPORTS}>
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      stroke="#94a3b8"
-                      opacity={0.25}
-                    />
-                    <XAxis dataKey="month" fontSize={12} stroke="#94a3b8" />
-                    <YAxis unit="%" fontSize={12} stroke="#94a3b8" />
-                    <Tooltip
-                      contentStyle={{
-                        borderRadius: "12px",
-                        border: "1px solid #334155",
-                        backgroundColor: "rgba(15, 23, 42, 0.9)",
-                        color: "#f8fafc",
-                      }}
-                      formatter={(val) => [`${val}%`, "Khách quay lại"]}
-                    />
-                    <Bar
-                      dataKey="returnRate"
-                      fill="#2563eb"
-                      radius={[8, 8, 0, 0]}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
+                {chartData.length === 0 ? (
+                  <p className="flex h-full items-center justify-center text-xs text-slate-400">
+                    Chưa có dữ liệu doanh thu theo tháng.
+                  </p>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData}>
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke="#94a3b8"
+                        opacity={0.25}
+                      />
+                      <XAxis dataKey="month" fontSize={12} stroke="#94a3b8" />
+                      <YAxis unit="tr" fontSize={12} stroke="#94a3b8" />
+                      <Tooltip
+                        contentStyle={{
+                          borderRadius: "12px",
+                          border: "1px solid #334155",
+                          backgroundColor: "rgba(15, 23, 42, 0.9)",
+                          color: "#f8fafc",
+                        }}
+                        formatter={(val) => [`${val} triệu`, "Doanh thu"]}
+                      />
+                      <Bar
+                        dataKey="revenueMillion"
+                        fill="#2563eb"
+                        radius={[8, 8, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
               </div>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
               <h3 className="mb-4 text-sm font-bold text-slate-900 dark:text-white">
-                Chi phí quảng cáo theo tháng (triệu VNĐ)
+                Chi phí thực tế theo tháng (triệu VNĐ)
               </h3>
               <div className="h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={MONTHLY_REPORTS}>
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      stroke="#94a3b8"
-                      opacity={0.25}
-                    />
-                    <XAxis dataKey="month" fontSize={12} stroke="#94a3b8" />
-                    <YAxis unit="tr" fontSize={12} stroke="#94a3b8" />
-                    <Tooltip
-                      contentStyle={{
-                        borderRadius: "12px",
-                        border: "1px solid #334155",
-                        backgroundColor: "rgba(15, 23, 42, 0.9)",
-                        color: "#f8fafc",
-                      }}
-                      formatter={(val) => [`${val} triệu`, "Chi phí Ads"]}
-                    />
-                    <Bar
-                      dataKey="adSpendMillion"
-                      fill="#f43f5e"
-                      radius={[8, 8, 0, 0]}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
+                {chartData.length === 0 ? (
+                  <p className="flex h-full items-center justify-center text-xs text-slate-400">
+                    Chưa có dữ liệu chi phí theo tháng.
+                  </p>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData}>
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke="#94a3b8"
+                        opacity={0.25}
+                      />
+                      <XAxis dataKey="month" fontSize={12} stroke="#94a3b8" />
+                      <YAxis unit="tr" fontSize={12} stroke="#94a3b8" />
+                      <Tooltip
+                        contentStyle={{
+                          borderRadius: "12px",
+                          border: "1px solid #334155",
+                          backgroundColor: "rgba(15, 23, 42, 0.9)",
+                          color: "#f8fafc",
+                        }}
+                        formatter={(val) => [`${val} triệu`, "Chi phí"]}
+                      />
+                      <Bar
+                        dataKey="expenseMillion"
+                        fill="#f43f5e"
+                        radius={[8, 8, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
               </div>
             </div>
           </div>

@@ -1,20 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { KeyRound, Lock, Mail, PawPrint, Sparkles } from "lucide-react";
+import { KeyRound, Lock, Mail } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 interface LoginScreenProps {
   isPasswordRecovery?: boolean;
   onLoginSuccess: () => void;
-  onEnterDemo: () => void;
   onPasswordUpdated?: () => void;
 }
 
 export default function LoginScreen({
   isPasswordRecovery = false,
   onLoginSuccess,
-  onEnterDemo,
   onPasswordUpdated,
 }: LoginScreenProps) {
   const [mode, setMode] = useState<"login" | "forgot" | "reset">(
@@ -117,9 +115,11 @@ export default function LoginScreen({
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-sky-50 to-blue-100 p-4 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
       <div className="w-full max-w-md rounded-3xl border border-slate-200/80 bg-white p-7 shadow-xl sm:p-8 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-col items-center text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-md">
-            <PawPrint className="h-7 w-7" />
-          </div>
+          <img
+            src="/logo.png"
+            alt="Gocopet Logo"
+            className="h-16 w-16 rounded-2xl object-cover shadow-md ring-2 ring-blue-100 dark:ring-slate-700"
+          />
           <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             GOCOPET
           </h1>
@@ -267,16 +267,6 @@ export default function LoginScreen({
           </form>
         )}
 
-        <div className="mt-6 border-t border-slate-100 pt-5 text-center dark:border-slate-800">
-          <button
-            type="button"
-            onClick={onEnterDemo}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition hover:text-blue-600 dark:text-slate-400"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            Xem trước giao diện (Chế độ Demo)
-          </button>
-        </div>
       </div>
     </div>
   );

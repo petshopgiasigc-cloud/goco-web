@@ -62,6 +62,14 @@ interface PosInventoryViewProps {
   }) => Promise<InvoiceRecord | null>;
   onSettleDebt: (customer: Customer, payAmount: number) => Promise<void>;
   onSaveShopSettings: (settings: ShopSettings) => Promise<void>;
+  onQuickCreateCustomerWithPet: (payload: {
+    fullName: string;
+    phone: string;
+    zaloOrFb: string;
+    petName?: string;
+    petSpecies?: "dog" | "cat" | "other";
+    petBreed?: string;
+  }) => Promise<string | null>;
 }
 
 export default function PosInventoryView({
@@ -74,6 +82,7 @@ export default function PosInventoryView({
   onUnifiedCheckout,
   onSettleDebt,
   onSaveShopSettings,
+  onQuickCreateCustomerWithPet,
 }: PosInventoryViewProps) {
   // Đầu trang cố định: Khách hàng + Tag Hóa đơn/Đặt hàng + Tag Mua hàng/Khám bệnh
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
@@ -115,10 +124,17 @@ export default function PosInventoryView({
   const [printInvoice, setPrintInvoice] = useState<InvoiceRecord | null>(null);
   const [printSize, setPrintSize] = useState<"k80" | "a5">("k80");
 
-  // Cài đặt VietQR
+  // Cài đặt VietQR & Thêm khách mới nhanh ngay trên POS
   const [openSettingsModal, setOpenSettingsModal] = useState(false);
   const [draftSettings, setDraftSettings] =
     useState<ShopSettings>(shopSettings);
+  const [openQuickCusModal, setOpenQuickCusModal] = useState(false);
+  const [qCusName, setQCusName] = useState("");
+  const [qCusPhone, setQCusPhone] = useState("");
+  const [qCusZalo, setQCusZalo] = useState("");
+  const [qPetName, setQPetName] = useState("");
+  const [qPetSpecies, setQPetSpecies] = useState<"dog" | "cat" | "other">("dog");
+  const [qPetBreed, setQPetBreed] = useState("");
 
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId);
   const hasMedicalItemsInCart =
@@ -310,7 +326,7 @@ export default function PosInventoryView({
       {/* 1. ĐẦU TRANG CỐ ĐỊNH: THÔNG TIN KHÁCH HÀNG + TAG ĐƠN + BỆNH ÁN */}
       <div className="glass-surface sticky top-16 z-20 rounded-2xl border border-slate-200/90 p-3.5 shadow-sm sm:p-4 dark:border-slate-800">
         <div className="flex flex-col gap-3">
-          {/* Hàng 1: Tìm & chọn khách hàng bằng bàn phím (gợi ý) + Cài VietQR */}
+          {/* Hàng 1: Tìm khách hàng (hoặc chọn Khách lẻ / Tạo khách mới ngay) + Cài VietQR */}
           <div className="flex items-center gap-2">
             <SearchableAutocomplete
               className="flex-1"
@@ -335,9 +351,31 @@ export default function PosInventoryView({
                 const c = customers.find((x) => x.id === cid);
                 setMedPetId(c?.pets[0]?.id ?? "");
               }}
-              placeholder="Gõ tên khách, SĐT hoặc tên thú cưng..."
-              emptyText="Không tìm thấy khách — để trống cho Khách lẻ"
+              placeholder="Gõ tên/SĐT khách (để trống = Khách lẻ)..."
+              emptyText="Không có sẵn khách này"
+              createNewLabel="Thêm khách mới"
+              onCreateNew={(typed) => {
+                const isPhone = /^[0-9\s+.-]{6,}$/.test(typed);
+                setQCusName(isPhone ? "" : typed);
+                setQCusPhone(isPhone ? typed : "");
+                setQCusZalo("");
+                setQPetName("");
+                setQPetBreed("");
+                setOpenQuickCusModal(true);
+              }}
             />
+            {selectedCustomerId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCustomerId("");
+                  setMedPetId("");
+                }}
+                className="btn-press h-10 shrink-0 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              >
+                Khách lẻ
+              </button>
+            )}
             <button
               onClick={() => {
                 setDraftSettings(shopSettings);
@@ -1213,6 +1251,110 @@ export default function PosInventoryView({
             </div>
           </div>
         )}
+      </SpringModal>
+
+      {/* Modal Thêm khách mới & Thú cưng nhanh ngay tại POS */}
+      <SpringModal
+        open={openQuickCusModal}
+        onClose={() => setOpenQuickCusModal(false)}
+        title="Thêm khách hàng & Thú cưng nhanh"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!qCusName.trim() || !qCusPhone.trim()) return;
+            setSubmitting(true);
+            try {
+              const newId = await onQuickCreateCustomerWithPet({
+                fullName: qCusName,
+                phone: qCusPhone,
+                zaloOrFb: qCusZalo,
+                petName: qPetName.trim() || undefined,
+                petSpecies: qPetSpecies,
+                petBreed: qPetBreed.trim() || undefined,
+              });
+              if (newId) setSelectedCustomerId(newId);
+              setOpenQuickCusModal(false);
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+          className="space-y-3"
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Tên khách hàng *
+              </label>
+              <input
+                required
+                value={qCusName}
+                onChange={(e) => setQCusName(e.target.value)}
+                placeholder="VD: Chị Hoa"
+                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Số điện thoại *
+              </label>
+              <input
+                required
+                value={qCusPhone}
+                onChange={(e) => setQCusPhone(e.target.value)}
+                placeholder="09xx xxx xxx"
+                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Zalo / Facebook (tùy chọn)
+            </label>
+            <input
+              value={qCusZalo}
+              onChange={(e) => setQCusZalo(e.target.value)}
+              className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+          <div className="space-y-2 rounded-xl border border-blue-100 bg-blue-50/50 p-3 dark:border-blue-900/40 dark:bg-blue-950/20">
+            <p className="text-xs font-bold text-blue-700 dark:text-blue-300">
+              Thông tin thú cưng (tùy chọn — để trống nếu chỉ mua đồ)
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                value={qPetName}
+                onChange={(e) => setQPetName(e.target.value)}
+                placeholder="Tên bé (VD: Milo)"
+                className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+              <select
+                value={qPetSpecies}
+                onChange={(e) =>
+                  setQPetSpecies(e.target.value as "dog" | "cat" | "other")
+                }
+                className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                <option value="dog">Chó</option>
+                <option value="cat">Mèo</option>
+                <option value="other">Khác</option>
+              </select>
+            </div>
+            <input
+              value={qPetBreed}
+              onChange={(e) => setQPetBreed(e.target.value)}
+              placeholder="Giống (Poodle, Corgi, Mèo Anh...)"
+              className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-press w-full rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {submitting ? "Đang lưu..." : "Lưu & Chọn khách vào đơn"}
+          </button>
+        </form>
       </SpringModal>
 
       {/* Modal Cài đặt VietQR */}

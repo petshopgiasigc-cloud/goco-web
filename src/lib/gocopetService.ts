@@ -92,6 +92,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermission[] = [
       "reports",
       "admin_users",
     ],
+    canEdit: true,
+    canDelete: true,
   },
   {
     role: "owner",
@@ -111,6 +113,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermission[] = [
       "reminders",
       "reports",
     ],
+    canEdit: true,
+    canDelete: true,
   },
   {
     role: "vet",
@@ -124,6 +128,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermission[] = [
       "boarding",
       "reminders",
     ],
+    canEdit: true,
+    canDelete: false,
   },
   {
     role: "groomer",
@@ -135,6 +141,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermission[] = [
       "spa_consult",
       "boarding",
     ],
+    canEdit: false,
+    canDelete: false,
   },
   {
     role: "cashier",
@@ -149,6 +157,8 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermission[] = [
       "cashbook",
       "reminders",
     ],
+    canEdit: true,
+    canDelete: false,
   },
 ];
 
@@ -204,13 +214,13 @@ export async function fetchAllGocopetData(
     supabase
       .from("appointments")
       .select(
-        "id, customer_id, pet_id, staff_id, service_id, appointment_date, start_time, status, map_link, pickup_address"
+        "id, customer_id, pet_id, staff_id, service_id, appointment_date, start_time, status, pet_count, notes, map_link, pickup_address"
       )
       .order("start_time"),
     supabase
       .from("medical_records")
       .select(
-        "id, pet_id, vet_id, visit_date, record_type, diagnosis, vaccine_or_medicine, next_due_date, notes"
+        "id, pet_id, vet_id, visit_date, record_type, symptoms, diagnosis, vaccine_or_medicine, next_due_date, notes"
       )
       .order("visit_date", { ascending: false }),
     supabase
@@ -283,7 +293,9 @@ export async function fetchAllGocopetData(
         "id, breed, style_name, description, estimated_price, duration_minutes, image_url, is_3d"
       )
       .order("created_at", { ascending: false }),
-    supabase.from("role_permissions").select("role, label, allowed_tabs"),
+    supabase
+      .from("role_permissions")
+      .select("role, label, allowed_tabs, can_edit, can_delete"),
     supabase
       .from("purchase_orders")
       .select("id, order_code, supplier_id, total_cost, notes, created_at")
@@ -329,40 +341,61 @@ export async function fetchAllGocopetData(
   const petMap = new Map(rawPets.map((p) => [p.id, p]));
   const customerMap = new Map(rawCustomers.map((c) => [c.id, c]));
 
-  const customers: Customer[] = rawCustomers.map((c) => ({
-    id: c.id,
-    fullName: c.full_name,
-    phone: c.phone,
-    zaloOrFb: c.zalo_or_fb ?? "Chưa cập nhật",
-    address: c.address ?? undefined,
-    debtAmount: Number(c.debt_amount ?? 0),
-    totalVisits: 1,
-    totalSpent: 0,
-    pets: rawPets
-      .filter((p) => p.customer_id === c.id)
-      .map((p) => ({
-        id: p.id,
-        customerId: p.customer_id,
-        name: p.name,
-        species: p.species,
-        breed: p.breed ?? "Chưa rõ giống",
-        weightKg: Number(p.weight_kg ?? 0),
-        ageText: "Đang theo dõi",
-        allergies: p.allergies ?? undefined,
-        photoUrl: p.photo_url ?? undefined,
-        lastVisit: formatDateVi(new Date().toISOString()),
-      })),
-  }));
+  const spentByCustomer = new Map<string, { spent: number; visits: number }>();
+  for (const inv of invoicesRes.data ?? []) {
+    if (!inv.customer_id) continue;
+    const prev = spentByCustomer.get(inv.customer_id) ?? { spent: 0, visits: 0 };
+    spentByCustomer.set(inv.customer_id, {
+      spent: prev.spent + Number(inv.total_amount ?? 0),
+      visits: prev.visits + 1,
+    });
+  }
+
+  const customers: Customer[] = rawCustomers.map((c) => {
+    const stat = spentByCustomer.get(c.id);
+    return {
+      id: c.id,
+      fullName: c.full_name,
+      phone: c.phone,
+      zaloOrFb: c.zalo_or_fb ?? "",
+      address: c.address ?? undefined,
+      debtAmount: Number(c.debt_amount ?? 0),
+      totalVisits: stat?.visits ?? 0,
+      totalSpent: stat?.spent ?? 0,
+      pets: rawPets
+        .filter((p) => p.customer_id === c.id)
+        .map((p) => ({
+          id: p.id,
+          customerId: p.customer_id,
+          name: p.name,
+          species: p.species,
+          breed: p.breed ?? "",
+          weightKg: Number(p.weight_kg ?? 0),
+          ageText: "",
+          allergies: p.allergies ?? undefined,
+          photoUrl: p.photo_url ?? undefined,
+          lastVisit: "",
+        })),
+    };
+  });
 
   const appointments: Appointment[] = (appointmentsRes.data ?? []).map((a) => {
     const cus = customerMap.get(a.customer_id);
     const pet = a.pet_id ? petMap.get(a.pet_id) : undefined;
     const svc = a.service_id ? serviceMap.get(a.service_id) : undefined;
     const rawCat = svc?.category;
-    const cat: Appointment["category"] =
-      rawCat === "vaccine" || rawCat === "spa" ? rawCat : "clinic";
+    const isSurgery =
+      (a.notes ?? "").toLowerCase().includes("mổ") ||
+      (svc?.name ?? "").toLowerCase().includes("mổ");
+    const cat: Appointment["category"] = isSurgery
+      ? "surgery"
+      : rawCat === "vaccine" || rawCat === "spa"
+      ? rawCat
+      : "clinic";
     const status: Appointment["status"] =
-      a.status === "completed" || a.status === "checked_in"
+      a.status === "completed" ||
+      a.status === "checked_in" ||
+      a.status === "picked_up"
         ? a.status
         : "scheduled";
 
@@ -375,9 +408,11 @@ export async function fetchAllGocopetData(
       phone: cus?.phone ?? "",
       petName: pet?.name ?? "Thú cưng",
       petSpecies: pet?.species ?? "dog",
+      petCount: Number(a.pet_count ?? 1),
       serviceName: svc?.name ?? "Khám tổng quát",
       category: cat,
       status,
+      notes: a.notes ?? undefined,
       mapLink: a.map_link ?? undefined,
       pickupAddress: a.pickup_address ?? undefined,
     };
@@ -396,6 +431,7 @@ export async function fetchAllGocopetData(
       visitDateIso: toIsoDate(m.visit_date),
       type: m.record_type === "surgery" ? "exam" : m.record_type,
       vetName: vet?.fullName ?? "Bác sĩ Gocopet",
+      symptoms: m.symptoms ?? undefined,
       diagnosis: m.diagnosis ?? "",
       medicineOrVaccine: m.vaccine_or_medicine ?? "",
       nextDueDate: m.next_due_date ? formatDateVi(m.next_due_date) : undefined,
@@ -606,6 +642,8 @@ export async function fetchAllGocopetData(
           role: rp.role as StaffRole,
           label: rp.label,
           allowedTabs: rp.allowed_tabs ?? [],
+          canEdit: rp.can_edit !== false,
+          canDelete: Boolean(rp.can_delete),
         }))
       : DEFAULT_ROLE_PERMISSIONS;
 
@@ -702,6 +740,7 @@ export async function createMedicalRecordInDb(
     vetId?: string;
     visitDate?: string;
     recordType: "exam" | "vaccine" | "deworm" | "spa_note";
+    symptoms?: string;
     diagnosis: string;
     medicineOrVaccine: string;
     nextDueDate?: string;
@@ -713,6 +752,7 @@ export async function createMedicalRecordInDb(
     vet_id: payload.vetId || null,
     visit_date: payload.visitDate || new Date().toISOString().slice(0, 10),
     record_type: payload.recordType,
+    symptoms: payload.symptoms?.trim() || null,
     diagnosis: payload.diagnosis.trim(),
     vaccine_or_medicine: payload.medicineOrVaccine.trim(),
     next_due_date: payload.nextDueDate || null,
@@ -800,11 +840,141 @@ export async function createAppointmentInDb(
     appointment_date:
       item.appointmentDate || new Date().toISOString().slice(0, 10),
     start_time: item.timeSlot,
-    status: "scheduled",
+    status: item.status || "scheduled",
+    pet_count: item.petCount || 1,
+    notes: item.notes?.trim() || null,
     map_link: item.mapLink?.trim() || null,
     pickup_address: item.pickupAddress?.trim() || null,
   });
   if (apptError) throw apptError;
+}
+
+export async function updateAppointmentStatusInDb(
+  supabase: SupabaseClient,
+  appointmentId: string,
+  status: Appointment["status"]
+) {
+  const { error } = await supabase
+    .from("appointments")
+    .update({ status })
+    .eq("id", appointmentId);
+  if (error) throw error;
+}
+
+export async function deleteAppointmentInDb(
+  supabase: SupabaseClient,
+  appointmentId: string
+) {
+  const { error } = await supabase
+    .from("appointments")
+    .delete()
+    .eq("id", appointmentId);
+  if (error) throw error;
+}
+
+export async function updateCustomerInDb(
+  supabase: SupabaseClient,
+  id: string,
+  payload: { fullName: string; phone: string; zaloOrFb: string; address?: string }
+) {
+  const { error } = await supabase
+    .from("customers")
+    .update({
+      full_name: payload.fullName.trim(),
+      phone: payload.phone.replace(/\s+/g, ""),
+      zalo_or_fb: payload.zaloOrFb.trim() || null,
+      address: payload.address?.trim() || null,
+    })
+    .eq("id", id);
+  if (error) throw error;
+}
+
+export async function deleteCustomerInDb(
+  supabase: SupabaseClient,
+  id: string
+) {
+  const { error } = await supabase.from("customers").delete().eq("id", id);
+  if (error) throw error;
+}
+
+export async function updatePetInDb(
+  supabase: SupabaseClient,
+  id: string,
+  payload: {
+    name: string;
+    species: "dog" | "cat" | "other";
+    breed: string;
+    weightKg: number;
+    allergies?: string;
+    photoUrl?: string;
+  }
+) {
+  const updateData: Record<string, unknown> = {
+    name: payload.name.trim(),
+    species: payload.species,
+    breed: payload.breed.trim() || null,
+    weight_kg: payload.weightKg || null,
+    allergies: payload.allergies?.trim() || null,
+  };
+  if (payload.photoUrl) updateData.photo_url = payload.photoUrl;
+  const { error } = await supabase.from("pets").update(updateData).eq("id", id);
+  if (error) throw error;
+}
+
+export async function deletePetInDb(supabase: SupabaseClient, id: string) {
+  const { error } = await supabase.from("pets").delete().eq("id", id);
+  if (error) throw error;
+}
+
+export async function deleteMedicalRecordInDb(
+  supabase: SupabaseClient,
+  id: string
+) {
+  const { error } = await supabase
+    .from("medical_records")
+    .delete()
+    .eq("id", id);
+  if (error) throw error;
+}
+
+export async function updateSupplierInDb(
+  supabase: SupabaseClient,
+  id: string,
+  payload: { name: string; phone: string; address: string }
+) {
+  const { error } = await supabase
+    .from("suppliers")
+    .update({
+      name: payload.name.trim(),
+      phone: payload.phone.trim() || null,
+      address: payload.address.trim() || null,
+    })
+    .eq("id", id);
+  if (error) throw error;
+}
+
+export async function updateCashflowEntryInDb(
+  supabase: SupabaseClient,
+  id: string,
+  payload: {
+    entryType: "income" | "expense";
+    category: string;
+    amount: number;
+    description: string;
+    entryDate: string;
+  }
+) {
+  const { error } = await supabase
+    .from("cashflow_entries")
+    .update({
+      entry_type: payload.entryType,
+      category: payload.category,
+      amount: payload.amount,
+      description: payload.description.trim() || null,
+      entry_date: payload.entryDate,
+    })
+    .eq("id", id);
+  if (error) throw error;
 }
 
 export async function checkInBoardingRoomInDb(
@@ -1383,12 +1553,16 @@ export async function saveRolePermissionsInDb(
   supabase: SupabaseClient,
   role: StaffRole,
   label: string,
-  allowedTabs: string[]
+  allowedTabs: string[],
+  canEdit: boolean,
+  canDelete: boolean
 ) {
   const { error } = await supabase.from("role_permissions").upsert({
     role,
     label,
     allowed_tabs: allowedTabs,
+    can_edit: canEdit,
+    can_delete: canDelete,
     updated_at: new Date().toISOString(),
   });
   if (error) throw error;

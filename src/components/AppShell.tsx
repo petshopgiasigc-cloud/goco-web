@@ -24,18 +24,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import {
-  INITIAL_APPOINTMENTS,
-  INITIAL_BOARDING_ROOMS,
-  INITIAL_CUSTOMERS,
-  INITIAL_INVOICES,
-  INITIAL_MEDICAL_RECORDS,
-  INITIAL_PRODUCTS,
-  INITIAL_REMINDERS,
-  INITIAL_SERVICES,
-  INITIAL_SPA_STYLES,
-  INITIAL_STAFF,
-} from "@/data/mockData";
+import { INITIAL_SPA_STYLES } from "@/data/mockData";
 import {
   Appointment,
   BoardingRoom,
@@ -73,7 +62,11 @@ import {
   createSpaStyleInDb,
   createStaffRecordInDb,
   createSupplierInDb,
+  deleteAppointmentInDb,
   deleteCashflowEntryInDb,
+  deleteCustomerInDb,
+  deleteMedicalRecordInDb,
+  deletePetInDb,
   deleteProductInDb,
   deleteServiceInDb,
   deleteSpaStyleInDb,
@@ -84,10 +77,15 @@ import {
   saveServiceInDb,
   saveShopSettingsInDb,
   settleCustomerDebtInDb,
+  updateAppointmentStatusInDb,
   updateBoardingRoomStatusInDb,
+  updateCashflowEntryInDb,
+  updateCustomerInDb,
+  updatePetInDb,
   updateReminderStatusInDb,
   updateStaffCompensationInDb,
   updateStaffRoleInDb,
+  updateSupplierInDb,
   uploadPetPhotoToStorage,
 } from "@/lib/gocopetService";
 import {
@@ -141,20 +139,16 @@ export default function AppShell() {
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [userRole, setUserRole] = useState<StaffRole>("admin");
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
-  const [demoMode, setDemoMode] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const [staff, setStaff] = useState<StaffMember[]>(INITIAL_STAFF);
-  const [services, setServices] = useState<ServiceItem[]>(INITIAL_SERVICES);
-  const [appointments, setAppointments] =
-    useState<Appointment[]>(INITIAL_APPOINTMENTS);
-  const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
-  const [medicalRecords, setMedicalRecords] = useState<MedicalRecord[]>(
-    INITIAL_MEDICAL_RECORDS
-  );
-  const [rooms, setRooms] = useState<BoardingRoom[]>(INITIAL_BOARDING_ROOMS);
-  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [medicalRecords, setMedicalRecords] = useState<MedicalRecord[]>([]);
+  const [rooms, setRooms] = useState<BoardingRoom[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [batches, setBatches] = useState<ProductBatch[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderRecord[]>(
@@ -162,8 +156,8 @@ export default function AppShell() {
   );
   const [inventoryLogs, setInventoryLogs] = useState<InventoryLogItem[]>([]);
   const [cashflowEntries, setCashflowEntries] = useState<CashflowEntry[]>([]);
-  const [reminders, setReminders] = useState<ReminderItem[]>(INITIAL_REMINDERS);
-  const [invoices, setInvoices] = useState<InvoiceRecord[]>(INITIAL_INVOICES);
+  const [reminders, setReminders] = useState<ReminderItem[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [spaStyles, setSpaStyles] = useState<SpaStyleItem[]>(INITIAL_SPA_STYLES);
   const [rolePermissions, setRolePermissions] = useState<RolePermission[]>(
     DEFAULT_ROLE_PERMISSIONS
@@ -173,7 +167,7 @@ export default function AppShell() {
   );
 
   const supabaseReady = isSupabaseConfigured();
-  const isLiveSupabase = Boolean(supabaseReady && userEmail && !demoMode);
+  const isLiveSupabase = Boolean(supabaseReady && userEmail);
 
   const pushToast = useCallback(
     (text: string, type: ToastMessage["type"] = "success") => {
@@ -212,13 +206,13 @@ export default function AppShell() {
       if (showSkeleton) setInitialLoading(true);
       try {
         const snap = await fetchAllGocopetData(supabase, userId, userEmail);
-        if (snap.staff.length > 0) setStaff(snap.staff);
-        if (snap.services.length > 0) setServices(snap.services);
+        setStaff(snap.staff);
+        setServices(snap.services);
         setAppointments(snap.appointments);
         setCustomers(snap.customers);
         setMedicalRecords(snap.medicalRecords);
-        if (snap.rooms.length > 0) setRooms(snap.rooms);
-        if (snap.products.length > 0) setProducts(snap.products);
+        setRooms(snap.rooms);
+        setProducts(snap.products);
         setSuppliers(snap.suppliers);
         setBatches(snap.batches);
         setPurchaseOrders(snap.purchaseOrders);
@@ -246,7 +240,6 @@ export default function AppShell() {
   useEffect(() => {
     const supabase = createClient();
     if (!supabase) {
-      setDemoMode(true);
       setAuthChecking(false);
       return;
     }
@@ -306,7 +299,6 @@ export default function AppShell() {
     if (supabase) await supabase.auth.signOut();
     setUserEmail(null);
     setUserId(undefined);
-    setDemoMode(false);
   };
 
   // 1. Đặt lịch hẹn
@@ -1051,20 +1043,206 @@ export default function AppShell() {
     }
   };
 
-  const handleSaveRolePermission = async (
-    role: StaffRole,
-    label: string,
-    allowedTabs: string[]
+  const handleUpdateAppointmentStatus = async (
+    id: string,
+    status: Appointment["status"]
   ) => {
-    setRolePermissions((prev) =>
-      prev.map((rp) => (rp.role === role ? { ...rp, allowedTabs } : rp))
+    setAppointments((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, status } : a))
     );
-    pushToast(`Đã cập nhật quyền hiển thị cho ${label}`);
-    if (!isLiveSupabase) return;
+    pushToast("Đã cập nhật tiến độ lịch hẹn");
     const supabase = createClient();
     if (!supabase) return;
     try {
-      await saveRolePermissionsInDb(supabase, role, label, allowedTabs);
+      await updateAppointmentStatusInDb(supabase, id, status);
+    } catch {
+      pushToast("Lỗi cập nhật tiến độ.", "error");
+    }
+  };
+
+  const handleDeleteAppointment = async (id: string) => {
+    setAppointments((prev) => prev.filter((a) => a.id !== id));
+    pushToast("Đã xóa lịch hẹn");
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await deleteAppointmentInDb(supabase, id);
+    } catch {
+      pushToast("Lỗi xóa lịch hẹn.", "error");
+    }
+  };
+
+  const handleQuickCreateCustomerWithPet = async (payload: {
+    fullName: string;
+    phone: string;
+    zaloOrFb: string;
+    petName?: string;
+    petSpecies?: "dog" | "cat" | "other";
+    petBreed?: string;
+  }): Promise<string | null> => {
+    const supabase = createClient();
+    if (!supabase) return null;
+    try {
+      const cusId = await createCustomerInDb(supabase, {
+        fullName: payload.fullName,
+        phone: payload.phone,
+        zaloOrFb: payload.zaloOrFb,
+      });
+      if (payload.petName) {
+        await createPetInDb(supabase, {
+          customerId: cusId,
+          name: payload.petName,
+          species: payload.petSpecies ?? "dog",
+          breed: payload.petBreed ?? "",
+          weightKg: 0,
+        });
+      }
+      await syncFromSupabase(false);
+      pushToast(`Đã thêm khách hàng ${payload.fullName}`);
+      return cusId;
+    } catch {
+      pushToast("Không thể thêm khách (kiểm tra trùng SĐT).", "error");
+      return null;
+    }
+  };
+
+  const handleUpdateCustomer = async (
+    id: string,
+    payload: { fullName: string; phone: string; zaloOrFb: string; address: string }
+  ) => {
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await updateCustomerInDb(supabase, id, payload);
+      await syncFromSupabase(false);
+      pushToast("Đã cập nhật thông tin khách hàng");
+    } catch {
+      pushToast("Lỗi cập nhật khách hàng.", "error");
+    }
+  };
+
+  const handleDeleteCustomer = async (id: string) => {
+    setCustomers((prev) => prev.filter((c) => c.id !== id));
+    pushToast("Đã xóa khách hàng");
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await deleteCustomerInDb(supabase, id);
+    } catch {
+      pushToast("Lỗi xóa khách hàng.", "error");
+    }
+  };
+
+  const handleUpdatePet = async (
+    id: string,
+    payload: {
+      name: string;
+      species: "dog" | "cat" | "other";
+      breed: string;
+      weightKg: number;
+      allergies: string;
+      photoFile?: File | null;
+    }
+  ) => {
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      let photoUrl: string | undefined;
+      if (payload.photoFile) {
+        photoUrl = await uploadPetPhotoToStorage(supabase, payload.photoFile);
+      }
+      await updatePetInDb(supabase, id, { ...payload, photoUrl });
+      await syncFromSupabase(false);
+      pushToast("Đã cập nhật thông tin thú cưng");
+    } catch {
+      pushToast("Lỗi cập nhật thú cưng.", "error");
+    }
+  };
+
+  const handleDeletePet = async (id: string) => {
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await deletePetInDb(supabase, id);
+      await syncFromSupabase(false);
+      pushToast("Đã xóa thú cưng");
+    } catch {
+      pushToast("Lỗi xóa thú cưng.", "error");
+    }
+  };
+
+  const handleDeleteMedicalRecord = async (id: string) => {
+    setMedicalRecords((prev) => prev.filter((m) => m.id !== id));
+    pushToast("Đã xóa bệnh án");
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await deleteMedicalRecordInDb(supabase, id);
+    } catch {
+      pushToast("Lỗi xóa bệnh án.", "error");
+    }
+  };
+
+  const handleUpdateSupplier = async (
+    id: string,
+    payload: { name: string; phone: string; address: string }
+  ) => {
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await updateSupplierInDb(supabase, id, payload);
+      await syncFromSupabase(false);
+      pushToast("Đã cập nhật nhà cung cấp");
+    } catch {
+      pushToast("Lỗi cập nhật nhà cung cấp.", "error");
+    }
+  };
+
+  const handleUpdateCashflow = async (
+    id: string,
+    payload: {
+      entryType: "income" | "expense";
+      category: string;
+      amount: number;
+      description: string;
+      entryDate: string;
+    }
+  ) => {
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await updateCashflowEntryInDb(supabase, id, payload);
+      await syncFromSupabase(false);
+      pushToast("Đã cập nhật phiếu Thu / Chi");
+    } catch {
+      pushToast("Lỗi cập nhật phiếu.", "error");
+    }
+  };
+
+  const handleSaveRolePermission = async (
+    role: StaffRole,
+    label: string,
+    allowedTabs: string[],
+    canEdit: boolean,
+    canDelete: boolean
+  ) => {
+    setRolePermissions((prev) =>
+      prev.map((rp) =>
+        rp.role === role ? { ...rp, allowedTabs, canEdit, canDelete } : rp
+      )
+    );
+    pushToast(`Đã cập nhật quyền cho ${label}`);
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await saveRolePermissionsInDb(
+        supabase,
+        role,
+        label,
+        allowedTabs,
+        canEdit,
+        canDelete
+      );
     } catch {
       pushToast("Lỗi lưu phân quyền.", "error");
     }
@@ -1127,18 +1305,21 @@ export default function AppShell() {
     );
   }
 
-  if ((supabaseReady && !userEmail && !demoMode) || isPasswordRecovery) {
+  if (!userEmail || isPasswordRecovery) {
     return (
       <LoginScreen
         isPasswordRecovery={isPasswordRecovery}
-        onLoginSuccess={() => setDemoMode(false)}
-        onEnterDemo={() => setDemoMode(true)}
+        onLoginSuccess={() => {}}
         onPasswordUpdated={() => setIsPasswordRecovery(false)}
       />
     );
   }
 
   const activeRolePerm = rolePermissions.find((rp) => rp.role === userRole);
+  const canEdit =
+    userRole === "admin" ? true : activeRolePerm?.canEdit !== false;
+  const canDelete =
+    userRole === "admin" ? true : Boolean(activeRolePerm?.canDelete);
   const allowedTabs =
     userRole === "admin"
       ? ALL_NAV_ITEMS.map((n) => n.id)
@@ -1182,15 +1363,17 @@ export default function AppShell() {
       >
         <div className="flex h-16 items-center justify-between border-b border-slate-100 px-5 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-sm">
-              <PawPrint className="h-5 w-5" />
-            </div>
+            <img
+              src="/logo.png"
+              alt="Gocopet"
+              className="h-9 w-9 rounded-xl object-cover shadow-xs ring-1 ring-slate-200 dark:ring-slate-700"
+            />
             <div>
               <h1 className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
                 GOCOPET
               </h1>
               <p className="text-[11px] font-medium text-slate-400">
-                Vet Clinic & Petshop
+                Thú y & Petshop
               </p>
             </div>
           </div>
@@ -1368,7 +1551,9 @@ export default function AppShell() {
               {activeTab === "dashboard" && (
                 <DashboardView
                   appointments={appointments}
-                  rooms={rooms}
+                  invoices={invoices}
+                  medicalRecords={medicalRecords}
+                  cashflowEntries={cashflowEntries}
                   products={products}
                   reminders={reminders}
                   onNavigate={setActiveTab}
@@ -1378,7 +1563,10 @@ export default function AppShell() {
                 <AppointmentsView
                   staff={staff}
                   appointments={appointments}
+                  canDelete={canDelete}
                   onAddAppointment={handleAddAppointment}
+                  onUpdateStatus={handleUpdateAppointmentStatus}
+                  onDeleteAppointment={handleDeleteAppointment}
                 />
               )}
               {activeTab === "customers" && (
@@ -1386,9 +1574,16 @@ export default function AppShell() {
                   customers={customers}
                   medicalRecords={medicalRecords}
                   staff={staff}
+                  canEdit={canEdit}
+                  canDelete={canDelete}
                   onCreateCustomer={handleCreateCustomer}
+                  onUpdateCustomer={handleUpdateCustomer}
+                  onDeleteCustomer={handleDeleteCustomer}
                   onCreatePet={handleCreatePet}
+                  onUpdatePet={handleUpdatePet}
+                  onDeletePet={handleDeletePet}
                   onCreateMedicalRecord={handleCreateMedicalRecord}
+                  onDeleteMedicalRecord={handleDeleteMedicalRecord}
                 />
               )}
               {activeTab === "boarding" && (
@@ -1410,6 +1605,7 @@ export default function AppShell() {
                   onUnifiedCheckout={handleUnifiedCheckout}
                   onSettleDebt={handleSettleDebt}
                   onSaveShopSettings={handleSaveShopSettings}
+                  onQuickCreateCustomerWithPet={handleQuickCreateCustomerWithPet}
                 />
               )}
               {activeTab === "invoices" && (
@@ -1458,7 +1654,10 @@ export default function AppShell() {
               {activeTab === "suppliers" && (
                 <SuppliersView
                   suppliers={suppliers}
+                  canEdit={canEdit}
+                  canDelete={canDelete}
                   onCreateSupplier={handleCreateSupplier}
+                  onUpdateSupplier={handleUpdateSupplier}
                   onDeleteSupplier={handleDeleteSupplier}
                 />
               )}
@@ -1466,7 +1665,10 @@ export default function AppShell() {
                 <CashbookView
                   cashflowEntries={cashflowEntries}
                   invoices={invoices}
+                  canEdit={canEdit}
+                  canDelete={canDelete}
                   onCreateCashflow={handleCreateCashflow}
+                  onUpdateCashflow={handleUpdateCashflow}
                   onDeleteCashflow={handleDeleteCashflow}
                 />
               )}

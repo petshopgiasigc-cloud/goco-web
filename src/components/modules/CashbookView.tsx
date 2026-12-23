@@ -5,6 +5,7 @@ import {
   ArrowDownCircle,
   ArrowUpCircle,
   Download,
+  Edit3,
   Eye,
   Plus,
   Trash2,
@@ -17,6 +18,8 @@ import { SpringModal } from "@/components/ui/MotionPrimitives";
 interface CashbookViewProps {
   cashflowEntries: CashflowEntry[];
   invoices: InvoiceRecord[];
+  canEdit: boolean;
+  canDelete: boolean;
   onCreateCashflow: (payload: {
     entryType: "income" | "expense";
     category: string;
@@ -24,6 +27,16 @@ interface CashbookViewProps {
     description: string;
     entryDate: string;
   }) => Promise<void>;
+  onUpdateCashflow: (
+    id: string,
+    payload: {
+      entryType: "income" | "expense";
+      category: string;
+      amount: number;
+      description: string;
+      entryDate: string;
+    }
+  ) => Promise<void>;
   onDeleteCashflow: (id: string) => Promise<void>;
 }
 
@@ -40,7 +53,10 @@ const CATEGORIES = [
 export default function CashbookView({
   cashflowEntries,
   invoices,
+  canEdit,
+  canDelete,
   onCreateCashflow,
+  onUpdateCashflow,
   onDeleteCashflow,
 }: CashbookViewProps) {
   const [typeFilter, setTypeFilter] = useState("all");
@@ -49,6 +65,7 @@ export default function CashbookView({
   const [toDate, setToDate] = useState("");
 
   const [detailEntry, setDetailEntry] = useState<CashflowEntry | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [openModal, setOpenModal] = useState(false);
   const [entryType, setEntryType] = useState<"income" | "expense">("expense");
   const [category, setCategory] = useState("rent");
@@ -274,12 +291,31 @@ export default function CashbookView({
                 >
                   <Eye className="h-3.5 w-3.5" />
                 </button>
-                <button
-                  onClick={() => onDeleteCashflow(item.id)}
-                  className="rounded-lg p-1 text-slate-400 hover:text-rose-500"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                {canEdit && (
+                  <button
+                    onClick={() => {
+                      setEditingId(item.id);
+                      setEntryType(item.entryType);
+                      setCategory(item.category);
+                      setAmount(String(item.amount));
+                      setDescription(item.description);
+                      setEntryDate(item.entryDateIso);
+                      setOpenModal(true);
+                    }}
+                    title="Sửa phiếu"
+                    className="rounded-lg p-1 text-slate-400 hover:text-blue-600"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                {canDelete && (
+                  <button
+                    onClick={() => onDeleteCashflow(item.id)}
+                    className="rounded-lg p-1 text-slate-400 hover:text-rose-500"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           ))
@@ -334,25 +370,38 @@ export default function CashbookView({
         )}
       </SpringModal>
 
-      {/* Modal lập phiếu */}
+      {/* Modal lập / sửa phiếu */}
       <SpringModal
         open={openModal}
-        onClose={() => setOpenModal(false)}
+        onClose={() => {
+          setEditingId(null);
+          setOpenModal(false);
+        }}
         title={
-          entryType === "income" ? "Lập Phiếu Thu mới (+)" : "Lập Phiếu Chi mới (-)"
+          editingId
+            ? "Chỉnh sửa Phiếu Thu / Chi"
+            : entryType === "income"
+            ? "Lập Phiếu Thu mới (+)"
+            : "Lập Phiếu Chi mới (-)"
         }
       >
         <form
           onSubmit={async (e) => {
             e.preventDefault();
             if (!amount) return;
-            await onCreateCashflow({
+            const payload = {
               entryType,
               category,
               amount: Number(amount) || 0,
               description,
               entryDate,
-            });
+            };
+            if (editingId) {
+              await onUpdateCashflow(editingId, payload);
+            } else {
+              await onCreateCashflow(payload);
+            }
+            setEditingId(null);
             setAmount("");
             setDescription("");
             setOpenModal(false);

@@ -15,6 +15,8 @@ export interface RolePermission {
   role: StaffRole;
   label: string;
   allowedTabs: string[];
+  canEdit: boolean;
+  canDelete: boolean;
 }
 
 export interface ServiceItem {
@@ -60,9 +62,11 @@ export interface Appointment {
   phone: string;
   petName: string;
   petSpecies: "dog" | "cat" | "other";
+  petCount: number;
   serviceName: string;
-  category: "clinic" | "vaccine" | "spa";
-  status: "scheduled" | "checked_in" | "completed";
+  category: "clinic" | "vaccine" | "spa" | "surgery";
+  status: "scheduled" | "picked_up" | "checked_in" | "completed";
+  notes?: string;
   mapLink?: string;
   pickupAddress?: string;
 }
@@ -76,6 +80,7 @@ export interface MedicalRecord {
   visitDateIso: string; // YYYY-MM-DD
   type: "exam" | "vaccine" | "deworm" | "spa_note";
   vetName: string;
+  symptoms?: string;
   diagnosis: string;
   medicineOrVaccine: string;
   nextDueDate?: string;

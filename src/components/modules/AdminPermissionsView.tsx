@@ -36,7 +36,9 @@ interface AdminPermissionsViewProps {
   onSaveRolePermission: (
     role: StaffRole,
     label: string,
-    allowedTabs: string[]
+    allowedTabs: string[],
+    canEdit: boolean,
+    canDelete: boolean
   ) => Promise<void>;
   onCreateStaffAccount: (payload: {
     fullName: string;
@@ -66,12 +68,32 @@ export default function AdminPermissionsView({
   const [createNote, setCreateNote] = useState<string | null>(null);
 
   const toggleTabForRole = async (rp: RolePermission, tabId: string) => {
-    if (rp.role === "admin") return; // Admin luôn giữ toàn quyền
+    if (rp.role === "admin") return;
     const exists = rp.allowedTabs.includes(tabId);
     const nextTabs = exists
       ? rp.allowedTabs.filter((t) => t !== tabId)
       : [...rp.allowedTabs, tabId];
-    await onSaveRolePermission(rp.role, rp.label, nextTabs);
+    await onSaveRolePermission(
+      rp.role,
+      rp.label,
+      nextTabs,
+      rp.canEdit,
+      rp.canDelete
+    );
+  };
+
+  const toggleCrudFlag = async (
+    rp: RolePermission,
+    field: "canEdit" | "canDelete"
+  ) => {
+    if (rp.role === "admin") return;
+    await onSaveRolePermission(
+      rp.role,
+      rp.label,
+      rp.allowedTabs,
+      field === "canEdit" ? !rp.canEdit : rp.canEdit,
+      field === "canDelete" ? !rp.canDelete : rp.canDelete
+    );
   };
 
   const handleCreateAccount = async (e: React.FormEvent) => {
@@ -179,6 +201,27 @@ export default function AdminPermissionsView({
                   <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold uppercase text-blue-700 dark:bg-blue-950 dark:text-blue-300">
                     {rp.role}
                   </span>
+                </div>
+
+                <div className="mb-3 grid grid-cols-2 gap-2">
+                  <label className="flex cursor-pointer items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs font-bold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300">
+                    <span>Quyền Sửa</span>
+                    <input
+                      type="checkbox"
+                      checked={rp.canEdit}
+                      onChange={() => toggleCrudFlag(rp, "canEdit")}
+                      className="h-4 w-4 accent-emerald-600"
+                    />
+                  </label>
+                  <label className="flex cursor-pointer items-center justify-between rounded-xl border border-rose-200 bg-rose-50/60 px-3 py-2 text-xs font-bold text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">
+                    <span>Quyền Xóa</span>
+                    <input
+                      type="checkbox"
+                      checked={rp.canDelete}
+                      onChange={() => toggleCrudFlag(rp, "canDelete")}
+                      className="h-4 w-4 accent-rose-600"
+                    />
+                  </label>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">

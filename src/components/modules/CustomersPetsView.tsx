@@ -3,15 +3,16 @@
 import { useState } from "react";
 import {
   Camera,
+  Edit3,
   FileHeart,
   PawPrint,
   Plus,
-  Search,
   Syringe,
+  Trash2,
   User,
   UserPlus,
 } from "lucide-react";
-import { Customer, MedicalRecord, StaffMember } from "@/types/database";
+import { Customer, MedicalRecord, Pet, StaffMember } from "@/types/database";
 import { formatVnd } from "@/data/mockData";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
 import SearchableAutocomplete from "@/components/ui/SearchableAutocomplete";
@@ -20,12 +21,19 @@ interface CustomersPetsViewProps {
   customers: Customer[];
   medicalRecords: MedicalRecord[];
   staff: StaffMember[];
+  canEdit: boolean;
+  canDelete: boolean;
   onCreateCustomer: (payload: {
     fullName: string;
     phone: string;
     zaloOrFb: string;
     address: string;
   }) => Promise<void>;
+  onUpdateCustomer: (
+    id: string,
+    payload: { fullName: string; phone: string; zaloOrFb: string; address: string }
+  ) => Promise<void>;
+  onDeleteCustomer: (id: string) => Promise<void>;
   onCreatePet: (payload: {
     customerId: string;
     name: string;
@@ -35,26 +43,47 @@ interface CustomersPetsViewProps {
     allergies: string;
     photoFile?: File | null;
   }) => Promise<void>;
+  onUpdatePet: (
+    id: string,
+    payload: {
+      name: string;
+      species: "dog" | "cat" | "other";
+      breed: string;
+      weightKg: number;
+      allergies: string;
+      photoFile?: File | null;
+    }
+  ) => Promise<void>;
+  onDeletePet: (id: string) => Promise<void>;
   onCreateMedicalRecord: (payload: {
     customerId: string;
     petId: string;
     vetId: string;
     visitDate: string;
     recordType: "exam" | "vaccine" | "deworm" | "spa_note";
+    symptoms: string;
     diagnosis: string;
     medicineOrVaccine: string;
     nextDueDate: string;
     notes: string;
   }) => Promise<void>;
+  onDeleteMedicalRecord: (id: string) => Promise<void>;
 }
 
 export default function CustomersPetsView({
   customers,
   medicalRecords,
   staff,
+  canEdit,
+  canDelete,
   onCreateCustomer,
+  onUpdateCustomer,
+  onDeleteCustomer,
   onCreatePet,
+  onUpdatePet,
+  onDeletePet,
   onCreateMedicalRecord,
+  onDeleteMedicalRecord,
 }: CustomersPetsViewProps) {
   const [query, setQuery] = useState("");
   const [speciesFilter, setSpeciesFilter] = useState("all");
@@ -73,12 +102,14 @@ export default function CustomersPetsView({
   const [submitting, setSubmitting] = useState(false);
 
   // Customer form
+  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
   const [cusName, setCusName] = useState("");
   const [cusPhone, setCusPhone] = useState("");
   const [cusZalo, setCusZalo] = useState("");
   const [cusAddress, setCusAddress] = useState("");
 
   // Pet form
+  const [editingPetId, setEditingPetId] = useState<string | null>(null);
   const [petName, setPetName] = useState("");
   const [petSpecies, setPetSpecies] = useState<"dog" | "cat" | "other">("dog");
   const [petBreed, setPetBreed] = useState("");
@@ -95,6 +126,7 @@ export default function CustomersPetsView({
   const [medType, setMedType] = useState<
     "exam" | "vaccine" | "deworm" | "spa_note"
   >("vaccine");
+  const [medSymptoms, setMedSymptoms] = useState("");
   const [medDiagnosis, setMedDiagnosis] = useState("");
   const [medMedicine, setMedMedicine] = useState("");
   const [medNextDue, setMedNextDue] = useState("");
@@ -136,12 +168,18 @@ export default function CustomersPetsView({
     if (!cusName.trim() || !cusPhone.trim()) return;
     setSubmitting(true);
     try {
-      await onCreateCustomer({
+      const payload = {
         fullName: cusName,
         phone: cusPhone,
         zaloOrFb: cusZalo,
         address: cusAddress,
-      });
+      };
+      if (editingCustomerId) {
+        await onUpdateCustomer(editingCustomerId, payload);
+      } else {
+        await onCreateCustomer(payload);
+      }
+      setEditingCustomerId(null);
       setCusName("");
       setCusPhone("");
       setCusZalo("");
@@ -157,15 +195,27 @@ export default function CustomersPetsView({
     if (!selectedCustomer || !petName.trim()) return;
     setSubmitting(true);
     try {
-      await onCreatePet({
-        customerId: selectedCustomer.id,
-        name: petName,
-        species: petSpecies,
-        breed: petBreed,
-        weightKg: Number(petWeight) || 0,
-        allergies: petAllergies,
-        photoFile: petPhotoFile,
-      });
+      if (editingPetId) {
+        await onUpdatePet(editingPetId, {
+          name: petName,
+          species: petSpecies,
+          breed: petBreed,
+          weightKg: Number(petWeight) || 0,
+          allergies: petAllergies,
+          photoFile: petPhotoFile,
+        });
+      } else {
+        await onCreatePet({
+          customerId: selectedCustomer.id,
+          name: petName,
+          species: petSpecies,
+          breed: petBreed,
+          weightKg: Number(petWeight) || 0,
+          allergies: petAllergies,
+          photoFile: petPhotoFile,
+        });
+      }
+      setEditingPetId(null);
       setPetName("");
       setPetBreed("");
       setPetWeight("");
@@ -190,11 +240,13 @@ export default function CustomersPetsView({
         vetId: medVetId,
         visitDate: medVisitDate,
         recordType: medType,
+        symptoms: medSymptoms,
         diagnosis: medDiagnosis,
         medicineOrVaccine: medMedicine,
         nextDueDate: medNextDue,
         notes: medNotes,
       });
+      setMedSymptoms("");
       setMedDiagnosis("");
       setMedMedicine("");
       setMedNextDue("");
@@ -203,6 +255,17 @@ export default function CustomersPetsView({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const openEditPet = (pet: Pet) => {
+    setEditingPetId(pet.id);
+    setPetName(pet.name);
+    setPetSpecies(pet.species);
+    setPetBreed(pet.breed);
+    setPetWeight(String(pet.weightKg || ""));
+    setPetAllergies(pet.allergies ?? "");
+    setPetPhotoFile(null);
+    setOpenPetModal(true);
   };
 
   return (
@@ -298,7 +361,17 @@ export default function CustomersPetsView({
                   {customer.pets.length} bé
                 </span>
               </div>
-              <div className="mt-3 flex flex-wrap gap-1.5">
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-100 pt-2 text-[11px] dark:border-slate-800">
+                <span className="font-semibold text-blue-600 dark:text-blue-400">
+                  Đã mua: {formatVnd(customer.totalSpent)}
+                </span>
+                {(customer.debtAmount ?? 0) > 0 && (
+                  <span className="whitespace-nowrap rounded-full bg-rose-100 px-2 py-0.5 font-bold text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                    Nợ: {formatVnd(customer.debtAmount ?? 0)}
+                  </span>
+                )}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
                 {customer.pets.map((pet) => (
                   <span
                     key={pet.id}
@@ -327,21 +400,69 @@ export default function CustomersPetsView({
                       {selectedCustomer.phone} • {selectedCustomer.zaloOrFb}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
-                      onClick={() => setOpenPetModal(true)}
+                      onClick={() => {
+                        setEditingPetId(null);
+                        setPetName("");
+                        setPetBreed("");
+                        setPetWeight("");
+                        setPetAllergies("");
+                        setOpenPetModal(true);
+                      }}
                       className="btn-press inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
                     >
                       <PawPrint className="h-3.5 w-3.5" />+ Thêm thú cưng
                     </button>
-                    {selectedCustomer.totalSpent > 0 && (
-                      <div className="text-right">
-                        <p className="text-[11px] text-slate-500">Chi tiêu</p>
-                        <p className="text-sm font-bold text-blue-600 dark:text-blue-400">
-                          {formatVnd(selectedCustomer.totalSpent)}
-                        </p>
-                      </div>
+                    {canEdit && (
+                      <button
+                        onClick={() => {
+                          setEditingCustomerId(selectedCustomer.id);
+                          setCusName(selectedCustomer.fullName);
+                          setCusPhone(selectedCustomer.phone);
+                          setCusZalo(selectedCustomer.zaloOrFb);
+                          setCusAddress(selectedCustomer.address ?? "");
+                          setOpenCustomerModal(true);
+                        }}
+                        className="rounded-xl border border-slate-200 p-1.5 text-slate-500 hover:text-blue-600 dark:border-slate-700"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
                     )}
+                    {canDelete && (
+                      <button
+                        onClick={() => onDeleteCustomer(selectedCustomer.id)}
+                        className="rounded-xl border border-slate-200 p-1.5 text-rose-500 hover:bg-rose-50 dark:border-slate-700"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Thông tin tài chính khách hàng: Tổng tiền đã mua & Công nợ */}
+                <div className="mt-3 grid grid-cols-2 gap-2.5">
+                  <div className="rounded-xl bg-blue-50/70 px-3.5 py-2.5 dark:bg-blue-950/40">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Tổng tiền đã mua ({selectedCustomer.totalVisits} đơn)
+                    </p>
+                    <p className="text-base font-extrabold text-blue-600 dark:text-blue-400">
+                      {formatVnd(selectedCustomer.totalSpent)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-rose-50/70 px-3.5 py-2.5 dark:bg-rose-950/30">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Công nợ hiện tại
+                    </p>
+                    <p
+                      className={`text-base font-extrabold ${
+                        (selectedCustomer.debtAmount ?? 0) > 0
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-emerald-600 dark:text-emerald-400"
+                      }`}
+                    >
+                      {formatVnd(selectedCustomer.debtAmount ?? 0)}
+                    </p>
                   </div>
                 </div>
 
@@ -367,9 +488,27 @@ export default function CustomersPetsView({
                           <p className="truncate font-bold text-slate-900 dark:text-white">
                             {pet.name}
                           </p>
-                          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                            {pet.weightKg} kg
-                          </span>
+                          <div className="flex items-center gap-1">
+                            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                              {pet.weightKg} kg
+                            </span>
+                            {canEdit && (
+                              <button
+                                onClick={() => openEditPet(pet)}
+                                className="rounded p-1 text-slate-400 hover:text-blue-600"
+                              >
+                                <Edit3 className="h-3 w-3" />
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                onClick={() => onDeletePet(pet.id)}
+                                className="rounded p-1 text-slate-400 hover:text-rose-500"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                         <p className="mt-0.5 truncate text-xs text-slate-600 dark:text-slate-300">
                           {pet.breed}
@@ -466,10 +605,26 @@ export default function CustomersPetsView({
                           <span className="text-sm font-bold text-slate-900 dark:text-white">
                             Bé {rec.petName} • {rec.visitDate}
                           </span>
-                          <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                            {rec.vetName}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                              {rec.vetName}
+                            </span>
+                            {canDelete && (
+                              <button
+                                onClick={() => onDeleteMedicalRecord(rec.id)}
+                                className="rounded p-1 text-slate-400 hover:text-rose-500"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
+                        {rec.symptoms && (
+                          <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">
+                            <strong>Tình trạng / Triệu chứng:</strong>{" "}
+                            {rec.symptoms}
+                          </p>
+                        )}
                         <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">
                           <strong>Chẩn đoán / Nội dung:</strong> {rec.diagnosis}
                         </p>
@@ -728,7 +883,20 @@ export default function CustomersPetsView({
 
           <div>
             <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Chẩn đoán / Ghi chú khám *
+              Mô tả tình trạng bệnh / Triệu chứng
+            </label>
+            <textarea
+              rows={2}
+              value={medSymptoms}
+              onChange={(e) => setMedSymptoms(e.target.value)}
+              placeholder="VD: Bỏ ăn 2 ngày, nôn dịch vàng, sốt 39.5 độ..."
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Chẩn đoán / Kết luận *
             </label>
             <input
               required

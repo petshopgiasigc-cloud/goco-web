@@ -4,7 +4,11 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Gocopet — Quản lý Phòng khám Thú y & Petshop",
   description:
-    "Hệ thống nội bộ quản lý lịch hẹn, hồ sơ thú cưng, bệnh án, lưu chuồng, bán hàng petshop và tự động nhắc hẹn khách cũ.",
+    "Hệ thống quản lý phòng khám thú y, spa cắt tỉa, bán hàng petshop, kho và sổ quỹ Gocopet.",
+  icons: {
+    icon: "/logo.png",
+    apple: "/logo.png",
+  },
 };
 
 export default function RootLayout({

@@ -1,27 +1,37 @@
 "use client";
 
 import { useState } from "react";
-import { MapPin, Phone, Plus, Search, Trash2, Truck } from "lucide-react";
+import { Edit3, MapPin, Phone, Plus, Search, Trash2, Truck } from "lucide-react";
 import { Supplier } from "@/types/database";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
 
 interface SuppliersViewProps {
   suppliers: Supplier[];
+  canEdit: boolean;
+  canDelete: boolean;
   onCreateSupplier: (payload: {
     name: string;
     phone: string;
     address: string;
   }) => Promise<void>;
+  onUpdateSupplier: (
+    id: string,
+    payload: { name: string; phone: string; address: string }
+  ) => Promise<void>;
   onDeleteSupplier: (id: string) => Promise<void>;
 }
 
 export default function SuppliersView({
   suppliers,
+  canEdit,
+  canDelete,
   onCreateSupplier,
+  onUpdateSupplier,
   onDeleteSupplier,
 }: SuppliersViewProps) {
   const [query, setQuery] = useState("");
   const [openModal, setOpenModal] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
@@ -45,7 +55,13 @@ export default function SuppliersView({
           </p>
         </div>
         <button
-          onClick={() => setOpenModal(true)}
+          onClick={() => {
+            setEditingId(null);
+            setName("");
+            setPhone("");
+            setAddress("");
+            setOpenModal(true);
+          }}
           className="btn-press inline-flex items-center justify-center gap-1.5 self-start rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700"
         >
           <Plus className="h-4 w-4" />
@@ -84,12 +100,30 @@ export default function SuppliersView({
                     {s.name}
                   </h3>
                 </div>
-                <button
-                  onClick={() => onDeleteSupplier(s.id)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-950/50"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-1">
+                  {canEdit && (
+                    <button
+                      onClick={() => {
+                        setEditingId(s.id);
+                        setName(s.name);
+                        setPhone(s.phone);
+                        setAddress(s.address);
+                        setOpenModal(true);
+                      }}
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-blue-600 dark:hover:bg-slate-800"
+                    >
+                      <Edit3 className="h-4 w-4" />
+                    </button>
+                  )}
+                  {canDelete && (
+                    <button
+                      onClick={() => onDeleteSupplier(s.id)}
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-950/50"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="mt-3 space-y-1 text-xs text-slate-500 dark:text-slate-400">
@@ -110,13 +144,18 @@ export default function SuppliersView({
       <SpringModal
         open={openModal}
         onClose={() => setOpenModal(false)}
-        title="Thêm Nhà cung cấp mới"
+        title={editingId ? "Chỉnh sửa Nhà cung cấp" : "Thêm Nhà cung cấp mới"}
       >
         <form
           onSubmit={async (e) => {
             e.preventDefault();
             if (!name.trim()) return;
-            await onCreateSupplier({ name, phone, address });
+            if (editingId) {
+              await onUpdateSupplier(editingId, { name, phone, address });
+            } else {
+              await onCreateSupplier({ name, phone, address });
+            }
+            setEditingId(null);
             setName("");
             setPhone("");
             setAddress("");
