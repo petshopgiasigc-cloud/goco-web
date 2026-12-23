@@ -1337,6 +1337,8 @@ export default function AppShell() {
   const moreNavItems = navItems.filter((item) => item.group === "more");
   const mobileQuickTabs = primaryNavItems;
   const dueCount = reminders.filter((r) => r.status === "due").length;
+  const activeNav = navItems.find((n) => n.id === activeTab);
+  const ActiveNavIcon = activeNav?.icon ?? LayoutDashboard;
 
   return (
     <div className="flex min-h-screen bg-slate-100/70 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -1496,16 +1498,19 @@ export default function AppShell() {
       {/* Main content */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="glass-surface sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200/80 px-4 lg:px-8 dark:border-slate-800">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <button
               onClick={() => setMobileMenuOpen(true)}
               className="btn-press rounded-xl p-2 text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="text-sm font-bold text-slate-800 dark:text-slate-100">
-              {navItems.find((n) => n.id === activeTab)?.label}
-            </span>
+            <div className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-3.5 py-1.5 text-white shadow-sm shadow-blue-600/20">
+              <ActiveNavIcon className="h-4 w-4 shrink-0" />
+              <span className="whitespace-nowrap text-xs font-extrabold tracking-wide sm:text-sm">
+                {activeNav?.label ?? "Tổng quan"}
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">

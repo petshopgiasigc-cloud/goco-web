@@ -18,7 +18,7 @@ export default function LoginScreen({
   const [mode, setMode] = useState<"login" | "forgot" | "reset">(
     isPasswordRecovery ? "reset" : "login"
   );
-  const [email, setEmail] = useState("tamfa0x@gmail.com");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -38,15 +38,32 @@ export default function LoginScreen({
       return;
     }
 
+    let loginEmail = identifier.trim();
+    if (!loginEmail.includes("@")) {
+      // Tra cứu email từ số điện thoại trong bảng staff
+      const { data: foundEmail, error: rpcErr } = await supabase.rpc(
+        "lookup_email_by_phone",
+        { p_phone: loginEmail }
+      );
+      if (rpcErr || !foundEmail) {
+        setError(
+          "Không tìm thấy tài khoản nhân viên với số điện thoại này. Vui lòng kiểm tra lại SĐT hoặc đăng nhập bằng Email."
+        );
+        setLoading(false);
+        return;
+      }
+      loginEmail = String(foundEmail);
+    }
+
     const { error: authError } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
+      email: loginEmail,
       password,
     });
 
     if (authError) {
       setError(
         authError.message === "Invalid login credentials"
-          ? "Sai email hoặc mật khẩu. Nếu bạn chưa đặt mật khẩu cho tamfa0x@gmail.com, hãy bấm 'Quên mật khẩu' hoặc tạo trong Supabase Authentication."
+          ? "Sai Email/SĐT hoặc mật khẩu. Hãy kiểm tra lại hoặc bấm 'Quên mật khẩu?'."
           : authError.message
       );
       setLoading(false);
@@ -68,8 +85,20 @@ export default function LoginScreen({
       setLoading(false);
       return;
     }
+    let resetEmail = identifier.trim();
+    if (!resetEmail.includes("@")) {
+      const { data: foundEmail } = await supabase.rpc("lookup_email_by_phone", {
+        p_phone: resetEmail,
+      });
+      if (!foundEmail) {
+        setError("Không tìm thấy Email gắn với số điện thoại này.");
+        setLoading(false);
+        return;
+      }
+      resetEmail = String(foundEmail);
+    }
     const { error: resetErr } = await supabase.auth.resetPasswordForEmail(
-      email.trim(),
+      resetEmail,
       {
         redirectTo:
           typeof window !== "undefined" ? window.location.origin : undefined,
@@ -81,7 +110,7 @@ export default function LoginScreen({
       return;
     }
     setInfo(
-      `Đã gửi email khôi phục mật khẩu tới ${email.trim()}. Vui lòng mở hộp thư (kiểm tra cả Spam) và bấm vào link để đặt mật khẩu mới.`
+      `Đã gửi email khôi phục mật khẩu tới ${resetEmail}. Vui lòng mở hộp thư (kiểm tra cả Spam) và bấm vào link để đặt mật khẩu mới.`
     );
   };
 
@@ -148,16 +177,16 @@ export default function LoginScreen({
           <form onSubmit={handleLogin} className="mt-6 space-y-4">
             <div>
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Email đăng nhập
+                Email hoặc Số điện thoại
               </label>
               <div className="relative mt-1">
                 <Mail className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
                 <input
-                  type="email"
+                  type="text"
                   required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="tamfa0x@gmail.com"
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder="tamfa0x@gmail.com hoặc 09xx..."
                   className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>
@@ -207,16 +236,16 @@ export default function LoginScreen({
           <form onSubmit={handleForgotPassword} className="mt-6 space-y-4">
             <div>
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Nhập Email tài khoản để nhận link lấy lại mật khẩu
+                Nhập Email hoặc SĐT để nhận link lấy lại mật khẩu
               </label>
               <div className="relative mt-1">
                 <Mail className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
                 <input
-                  type="email"
+                  type="text"
                   required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="tamfa0x@gmail.com"
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder="tamfa0x@gmail.com hoặc 09xx..."
                   className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>

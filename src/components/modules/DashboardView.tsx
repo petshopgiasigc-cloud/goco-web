@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import {
   AlertTriangle,
   BellRing,
+  CalendarClock,
   Receipt,
   Scissors,
   Stethoscope,
@@ -40,13 +41,40 @@ export default function DashboardView({
   reminders,
   onNavigate,
 }: DashboardViewProps) {
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const todayIso = now.toISOString().slice(0, 10);
   const monthStartIso = `${todayIso.slice(0, 7)}-01`;
 
+  // Tính thứ 2 đầu tuần
+  const dayOfWeek = now.getDay(); // 0 = CN, 1 = T2...
+  const diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+  const monday = new Date(now);
+  monday.setDate(now.getDate() - diffToMonday);
+  const weekStartIso = monday.toISOString().slice(0, 10);
+
+  const [preset, setPreset] = useState<"today" | "week" | "month" | "all" | "custom">("today");
   const [fromDate, setFromDate] = useState(todayIso);
   const [toDate, setToDate] = useState(todayIso);
 
+  const applyPreset = (p: "today" | "week" | "month" | "all") => {
+    setPreset(p);
+    if (p === "today") {
+      setFromDate(todayIso);
+      setToDate(todayIso);
+    } else if (p === "week") {
+      setFromDate(weekStartIso);
+      setToDate(todayIso);
+    } else if (p === "month") {
+      setFromDate(monthStartIso);
+      setToDate(todayIso);
+    } else {
+      setFromDate("");
+      setToDate("");
+    }
+  };
+
   const inRange = (iso?: string) => {
+    if (preset === "all") return true;
     if (!iso) return false;
     if (fromDate && iso < fromDate) return false;
     if (toDate && iso > toDate) return false;
@@ -65,6 +93,7 @@ export default function DashboardView({
   const rangeAppointments = appointments.filter((a) =>
     inRange(a.appointmentDate)
   );
+  const appointmentCount = rangeAppointments.length;
   const spaCount = rangeAppointments
     .filter((a) => a.category === "spa")
     .reduce((s, a) => s + (a.petCount || 1), 0);
@@ -118,9 +147,17 @@ export default function DashboardView({
       target: "invoices",
     },
     {
+      label: "Số lượng Đặt lịch",
+      display: `${appointmentCount} lịch`,
+      sub: "Lịch hẹn đã đặt trong kỳ",
+      icon: CalendarClock,
+      iconBg: "bg-sky-50 text-sky-600 dark:bg-sky-950/70 dark:text-sky-400",
+      target: "appointments",
+    },
+    {
       label: "Dịch vụ Spa",
       display: `${spaCount} bé`,
-      sub: "Lịch hẹn Spa trong kỳ",
+      sub: "Tổng bé làm Spa trong kỳ",
       icon: Scissors,
       iconBg: "bg-pink-50 text-pink-600 dark:bg-pink-950/70 dark:text-pink-400",
       target: "appointments",
@@ -138,79 +175,79 @@ export default function DashboardView({
 
   return (
     <div className="space-y-5">
-      {/* Thanh lọc thời gian & thao tác nhanh */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-end">
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-500">
-                Thống kê từ ngày
-              </label>
-              <input
-                type="date"
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold sm:w-auto dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-500">
-                Đến ngày
-              </label>
-              <input
-                type="date"
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold sm:w-auto dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
+      {/* Bộ lọc thời gian chuẩn đẹp không vỡ trên cả Mobile & Desktop */}
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        {/* Hàng 1: 4 nút chọn nhanh thời gian */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[
+            { id: "today", label: "Hôm nay" },
+            { id: "week", label: "Tuần này" },
+            { id: "month", label: "Tháng này" },
+            { id: "all", label: "Toàn thời gian" },
+          ].map((p) => (
             <button
-              onClick={() => {
-                setFromDate(todayIso);
-                setToDate(todayIso);
-              }}
-              className={`h-10 rounded-xl border px-3 text-xs font-bold transition ${
-                fromDate === todayIso && toDate === todayIso
-                  ? "border-blue-600 bg-blue-600 text-white"
-                  : "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              key={p.id}
+              onClick={() =>
+                applyPreset(p.id as "today" | "week" | "month" | "all")
+              }
+              className={`btn-press h-10 whitespace-nowrap rounded-xl border text-xs font-bold transition ${
+                preset === p.id
+                  ? "border-blue-600 bg-blue-600 text-white shadow-xs"
+                  : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
               }`}
             >
-              Hôm nay
+              {p.label}
             </button>
-            <button
-              onClick={() => {
-                setFromDate(monthStartIso);
-                setToDate(todayIso);
-              }}
-              className={`h-10 rounded-xl border px-3 text-xs font-bold transition ${
-                fromDate === monthStartIso && toDate === todayIso
-                  ? "border-blue-600 bg-blue-600 text-white"
-                  : "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-              }`}
-            >
-              Tháng này
-            </button>
-          </div>
+          ))}
+        </div>
 
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => onNavigate("pos")}
-              className="btn-press flex-1 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 sm:flex-none"
-            >
-              + Bán hàng POS
-            </button>
-            <button
-              onClick={() => onNavigate("appointments")}
-              className="btn-press flex-1 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-bold text-blue-700 hover:bg-blue-100 sm:flex-none dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
-            >
-              + Đặt lịch mới
-            </button>
+        {/* Hàng 2: Chọn khoảng ngày tùy chỉnh + Nút thao tác nhanh */}
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:items-end">
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+              Từ ngày
+            </label>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => {
+                setFromDate(e.target.value);
+                setPreset("custom");
+              }}
+              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
           </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+              Đến ngày
+            </label>
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => {
+                setToDate(e.target.value);
+                setPreset("custom");
+              }}
+              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+          <button
+            onClick={() => onNavigate("pos")}
+            className="btn-press h-10 rounded-xl bg-blue-600 px-4 text-xs font-bold text-white shadow-xs hover:bg-blue-700"
+          >
+            + Bán hàng POS
+          </button>
+          <button
+            onClick={() => onNavigate("appointments")}
+            className="btn-press h-10 rounded-xl border border-blue-200 bg-blue-50 px-4 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+          >
+            + Đặt lịch mới
+          </button>
         </div>
       </div>
 
-      {/* 5 KPI cards thực tế */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+      {/* 6 KPI cards cân đối (2x3 trên mobile, 3x2 trên desktop) */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {kpis.map((item, idx) => {
           const Icon = item.icon;
           return (
@@ -218,7 +255,7 @@ export default function DashboardView({
               key={item.label}
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: idx * 0.05, duration: 0.25 }}
+              transition={{ delay: idx * 0.04, duration: 0.22 }}
               onClick={() => onNavigate(item.target)}
               className="card-interactive cursor-pointer rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900"
             >
@@ -226,11 +263,11 @@ export default function DashboardView({
                 <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                   {item.label}
                 </span>
-                <span className={`rounded-xl p-2 ${item.iconBg}`}>
+                <span className={`shrink-0 rounded-xl p-2 ${item.iconBg}`}>
                   <Icon className="h-4 w-4" />
                 </span>
               </div>
-              <p className="mt-3 truncate text-xl font-extrabold text-slate-900 sm:text-2xl dark:text-white">
+              <p className="mt-3 truncate text-lg font-extrabold text-slate-900 sm:text-2xl dark:text-white">
                 {item.display}
               </p>
               <p className="mt-1 truncate text-[11px] text-slate-500 dark:text-slate-400">
