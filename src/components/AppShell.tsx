@@ -46,6 +46,7 @@ import {
   MedicalRecord,
   Product,
   ProductBatch,
+  PurchaseOrderRecord,
   ReminderItem,
   RolePermission,
   ServiceItem,
@@ -156,6 +157,9 @@ export default function AppShell() {
   const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [batches, setBatches] = useState<ProductBatch[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderRecord[]>(
+    []
+  );
   const [inventoryLogs, setInventoryLogs] = useState<InventoryLogItem[]>([]);
   const [cashflowEntries, setCashflowEntries] = useState<CashflowEntry[]>([]);
   const [reminders, setReminders] = useState<ReminderItem[]>(INITIAL_REMINDERS);
@@ -217,6 +221,7 @@ export default function AppShell() {
         if (snap.products.length > 0) setProducts(snap.products);
         setSuppliers(snap.suppliers);
         setBatches(snap.batches);
+        setPurchaseOrders(snap.purchaseOrders);
         setInventoryLogs(snap.inventoryLogs);
         setCashflowEntries(snap.cashflowEntries);
         setReminders(snap.reminders);
@@ -1446,6 +1451,7 @@ export default function AppShell() {
                 <ImportGoodsView
                   products={products}
                   suppliers={suppliers}
+                  purchaseOrders={purchaseOrders}
                   onCreateMultiImport={handleCreateMultiImport}
                 />
               )}

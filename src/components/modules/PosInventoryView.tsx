@@ -458,37 +458,51 @@ export default function PosInventoryView({
                 <FileHeart className="h-4 w-4" />
                 Ghi nhanh Bệnh án (tự lưu vào hồ sơ khi thanh toán)
               </div>
-              <select
-                value={medPetId}
-                onChange={(e) => setMedPetId(e.target.value)}
-                className="rounded-lg border border-violet-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              >
-                <option value="">
-                  {selectedCustomer
-                    ? selectedCustomer.pets.length > 0
-                      ? "Chọn thú cưng..."
-                      : "Khách chưa có bé"
-                    : "Chọn khách trước"}
-                </option>
-                {(selectedCustomer?.pets ?? []).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.breed})
+              <div>
+                <label className="mb-0.5 block text-[10px] font-semibold text-violet-700 dark:text-violet-300">
+                  Thú cưng khám
+                </label>
+                <select
+                  value={medPetId}
+                  onChange={(e) => setMedPetId(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-violet-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  <option value="">
+                    {selectedCustomer
+                      ? selectedCustomer.pets.length > 0
+                        ? "Chọn thú cưng..."
+                        : "Khách chưa có bé"
+                      : "Chọn khách trước"}
                   </option>
-                ))}
-              </select>
-              <input
-                value={medDiagnosis}
-                onChange={(e) => setMedDiagnosis(e.target.value)}
-                placeholder="Triệu chứng / Chẩn đoán..."
-                className="rounded-lg border border-violet-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-              <input
-                type="date"
-                value={medNextDue}
-                onChange={(e) => setMedNextDue(e.target.value)}
-                title="Ngày hẹn tái khám"
-                className="rounded-lg border border-violet-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
+                  {(selectedCustomer?.pets ?? []).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.breed})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-0.5 block text-[10px] font-semibold text-violet-700 dark:text-violet-300">
+                  Triệu chứng / Chẩn đoán
+                </label>
+                <input
+                  value={medDiagnosis}
+                  onChange={(e) => setMedDiagnosis(e.target.value)}
+                  placeholder="Ghi triệu chứng, chẩn đoán..."
+                  className="h-9 w-full rounded-lg border border-violet-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-0.5 block text-[10px] font-semibold text-violet-700 dark:text-violet-300">
+                  Ngày hẹn tái khám / tái chủng
+                </label>
+                <input
+                  type="date"
+                  value={medNextDue}
+                  onChange={(e) => setMedNextDue(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-violet-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
             </div>
           )}
         </div>

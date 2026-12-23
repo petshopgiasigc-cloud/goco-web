@@ -411,31 +411,45 @@ export default function CustomersPetsView({
                     </button>
                   )}
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-                  <select
-                    value={medTypeFilter}
-                    onChange={(e) => setMedTypeFilter(e.target.value)}
-                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  >
-                    <option value="all">Mọi loại bệnh án</option>
-                    <option value="vaccine">Tiêm Vaccine</option>
-                    <option value="exam">Khám & Điều trị</option>
-                    <option value="deworm">Tẩy giun / Ve</option>
-                    <option value="spa_note">Spa / Cắt tỉa</option>
-                  </select>
-                  <input
-                    type="date"
-                    value={medFromDate}
-                    onChange={(e) => setMedFromDate(e.target.value)}
-                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
-                  <span className="text-xs text-slate-400">→</span>
-                  <input
-                    type="date"
-                    value={medToDate}
-                    onChange={(e) => setMedToDate(e.target.value)}
-                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
+                <div className="mt-3 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 sm:grid-cols-3 dark:border-slate-800">
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">
+                      Loại bệnh án
+                    </label>
+                    <select
+                      value={medTypeFilter}
+                      onChange={(e) => setMedTypeFilter(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    >
+                      <option value="all">Mọi loại bệnh án</option>
+                      <option value="vaccine">Tiêm Vaccine</option>
+                      <option value="exam">Khám & Điều trị</option>
+                      <option value="deworm">Tẩy giun / Ve</option>
+                      <option value="spa_note">Spa / Cắt tỉa</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">
+                      Khám từ ngày
+                    </label>
+                    <input
+                      type="date"
+                      value={medFromDate}
+                      onChange={(e) => setMedFromDate(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">
+                      Đến ngày
+                    </label>
+                    <input
+                      type="date"
+                      value={medToDate}
+                      onChange={(e) => setMedToDate(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    />
+                  </div>
                 </div>
                 <div className="mt-4 space-y-3">
                   {relatedRecords.length === 0 ? (

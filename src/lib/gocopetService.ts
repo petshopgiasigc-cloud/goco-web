@@ -10,6 +10,7 @@ import {
   MedicalRecord,
   Product,
   ProductBatch,
+  PurchaseOrderRecord,
   ReminderItem,
   RolePermission,
   ServiceItem,
@@ -30,6 +31,7 @@ export interface GocopetSnapshot {
   products: Product[];
   suppliers: Supplier[];
   batches: ProductBatch[];
+  purchaseOrders: PurchaseOrderRecord[];
   inventoryLogs: InventoryLogItem[];
   cashflowEntries: CashflowEntry[];
   reminders: ReminderItem[];
@@ -176,6 +178,7 @@ export async function fetchAllGocopetData(
     cashflowRes,
     spaStylesRes,
     rolePermsRes,
+    purchaseOrdersRes,
   ] = await Promise.all([
     supabase
       .from("staff")
@@ -260,7 +263,9 @@ export async function fetchAllGocopetData(
       .order("created_at", { ascending: false }),
     supabase
       .from("product_batches")
-      .select("id, product_id, batch_code, expiry_date, qty_remaining, cost_price")
+      .select(
+        "id, product_id, purchase_order_id, batch_code, expiry_date, qty_remaining, cost_price"
+      )
       .order("expiry_date", { ascending: true }),
     supabase
       .from("inventory_logs")
@@ -279,6 +284,11 @@ export async function fetchAllGocopetData(
       )
       .order("created_at", { ascending: false }),
     supabase.from("role_permissions").select("role, label, allowed_tabs"),
+    supabase
+      .from("purchase_orders")
+      .select("id, order_code, supplier_id, total_cost, notes, created_at")
+      .order("created_at", { ascending: false })
+      .limit(100),
   ]);
 
   const rawStaff = staffRes.data ?? [];
@@ -438,9 +448,12 @@ export async function fetchAllGocopetData(
     address: s.address ?? "",
   }));
 
+  const supplierMap = new Map(suppliers.map((s) => [s.id, s]));
+
   const batches: ProductBatch[] = (batchesRes.data ?? []).map((b) => ({
     id: b.id,
     productId: b.product_id,
+    purchaseOrderId: b.purchase_order_id ?? undefined,
     productName: productMap.get(b.product_id)?.name ?? "Sản phẩm",
     batchCode: b.batch_code ?? "LO-01",
     expiryDate: b.expiry_date ? formatDateVi(b.expiry_date) : undefined,
@@ -448,6 +461,31 @@ export async function fetchAllGocopetData(
     qtyRemaining: Number(b.qty_remaining ?? 0),
     costPrice: Number(b.cost_price ?? 0),
   }));
+
+  const purchaseOrders: PurchaseOrderRecord[] = (
+    purchaseOrdersRes.data ?? []
+  ).map((po) => {
+    const poBatches = batches.filter((b) => b.purchaseOrderId === po.id);
+    return {
+      id: po.id,
+      orderCode: po.order_code,
+      supplierName:
+        (po.supplier_id ? supplierMap.get(po.supplier_id)?.name : undefined) ??
+        "Nhà cung cấp lẻ",
+      totalCost: Number(po.total_cost ?? 0),
+      notes: po.notes ?? undefined,
+      createdAt: formatDateVi(po.created_at),
+      createdDateIso: toIsoDate(po.created_at),
+      items: poBatches.map((b) => ({
+        productName: b.productName,
+        batchCode: b.batchCode,
+        expiryDate: b.expiryDate,
+        qty: b.qtyRemaining,
+        costPrice: b.costPrice,
+        lineTotal: b.qtyRemaining * b.costPrice,
+      })),
+    };
+  });
 
   const inventoryLogs: InventoryLogItem[] = (invLogsRes.data ?? []).map((l) => ({
     id: l.id,
@@ -581,6 +619,7 @@ export async function fetchAllGocopetData(
     products,
     suppliers,
     batches,
+    purchaseOrders,
     inventoryLogs,
     cashflowEntries,
     reminders,

@@ -109,47 +109,58 @@ export default function AppointmentsView({
         </button>
       </div>
 
-      {/* Thanh lọc gọn gàng trên cả Mobile & Desktop */}
-      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-3 sm:flex sm:flex-wrap sm:items-center dark:border-slate-800 dark:bg-slate-900">
-        <span className="col-span-2 inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 sm:col-span-1 dark:text-slate-300">
-          <Filter className="h-4 w-4 text-blue-500" />
-          Bộ lọc:
-        </span>
-        <input
-          type="date"
-          value={filterDate}
-          onChange={(e) => setFilterDate(e.target.value)}
-          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold sm:w-auto dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-        />
-        <select
-          value={filterCategory}
-          onChange={(e) => setFilterCategory(e.target.value)}
-          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium sm:w-auto dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-        >
-          <option value="all">Mọi nhóm dịch vụ</option>
-          <option value="clinic">Khám bệnh</option>
-          <option value="vaccine">Tiêm phòng / Tẩy giun</option>
-          <option value="spa">Spa / Cắt tỉa</option>
-        </select>
-        <select
-          value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
-          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium sm:w-auto dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-        >
-          <option value="all">Mọi trạng thái</option>
-          <option value="scheduled">Đã hẹn</option>
-          <option value="checked_in">Đang làm</option>
-          <option value="completed">Hoàn tất</option>
-        </select>
+      {/* Thanh lọc gọn gàng trên cả Mobile & Desktop có nhãn thời gian */}
+      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-4 sm:items-end dark:border-slate-800 dark:bg-slate-900">
+        <div>
+          <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+            Ngày xem lịch hẹn
+          </label>
+          <input
+            type="date"
+            value={filterDate}
+            onChange={(e) => setFilterDate(e.target.value)}
+            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+            Nhóm dịch vụ
+          </label>
+          <select
+            value={filterCategory}
+            onChange={(e) => setFilterCategory(e.target.value)}
+            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          >
+            <option value="all">Mọi nhóm dịch vụ</option>
+            <option value="clinic">Khám bệnh</option>
+            <option value="vaccine">Tiêm phòng / Tẩy giun</option>
+            <option value="spa">Spa / Cắt tỉa</option>
+          </select>
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+            Trạng thái lịch
+          </label>
+          <select
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          >
+            <option value="all">Mọi trạng thái</option>
+            <option value="scheduled">Đã hẹn</option>
+            <option value="checked_in">Đang làm</option>
+            <option value="completed">Hoàn tất</option>
+          </select>
+        </div>
         <button
           onClick={() => {
             setFilterDate(new Date().toISOString().slice(0, 10));
             setFilterCategory("all");
             setFilterStatus("all");
           }}
-          className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-600 hover:bg-blue-100 sm:ml-auto dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300"
+          className="h-10 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-600 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300"
         >
-          Hôm nay
+          Về lịch Hôm nay
         </button>
       </div>
 

@@ -119,12 +119,31 @@ export interface Supplier {
 export interface ProductBatch {
   id: string;
   productId: string;
+  purchaseOrderId?: string;
   productName: string;
   batchCode: string;
   expiryDate?: string;
   expiryDateIso?: string; // YYYY-MM-DD
   qtyRemaining: number;
   costPrice: number;
+}
+
+export interface PurchaseOrderRecord {
+  id: string;
+  orderCode: string;
+  supplierName: string;
+  totalCost: number;
+  notes?: string;
+  createdAt: string;
+  createdDateIso: string; // YYYY-MM-DD
+  items: {
+    productName: string;
+    batchCode: string;
+    expiryDate?: string;
+    qty: number;
+    costPrice: number;
+    lineTotal: number;
+  }[];
 }
 
 export interface InventoryLogItem {

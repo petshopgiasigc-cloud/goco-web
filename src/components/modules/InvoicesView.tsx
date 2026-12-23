@@ -5,7 +5,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Download,
-  Filter,
+  Eye,
   Printer,
   Receipt,
 } from "lucide-react";
@@ -38,6 +38,7 @@ export default function InvoicesView({
   const [toDate, setToDate] = useState("");
   const [search, setSearch] = useState("");
 
+  const [detailInvoice, setDetailInvoice] = useState<InvoiceRecord | null>(null);
   const [printInvoice, setPrintInvoice] = useState<InvoiceRecord | null>(null);
   const [printSize, setPrintSize] = useState<"k80" | "a5">("k80");
 
@@ -139,44 +140,69 @@ export default function InvoicesView({
         </div>
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm mã đơn, tên khách..."
-            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-          />
-          <select
-            value={tagFilter}
-            onChange={(e) => setTagFilter(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-          >
-            <option value="all">Mọi phân loại</option>
-            <option value="retail">Mua hàng</option>
-            <option value="medical">Khám bệnh</option>
-            <option value="delivery">Đặt giao hàng</option>
-            <option value="surgery">Đặt lịch mổ</option>
-          </select>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-          >
-            <option value="all">Mọi trạng thái</option>
-            <option value="paid">Đã thanh toán</option>
-            <option value="unpaid">Chưa thanh toán / Nợ</option>
-          </select>
-          <input
-            type="date"
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-          />
-          <input
-            type="date"
-            value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-          />
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+              Tìm mã đơn / khách
+            </label>
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Nhập mã đơn, tên khách..."
+              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+              Phân loại đơn
+            </label>
+            <select
+              value={tagFilter}
+              onChange={(e) => setTagFilter(e.target.value)}
+              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            >
+              <option value="all">Mọi phân loại</option>
+              <option value="retail">Mua hàng</option>
+              <option value="medical">Khám bệnh</option>
+              <option value="delivery">Đặt giao hàng</option>
+              <option value="surgery">Đặt lịch mổ</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+              Trạng thái thanh toán
+            </label>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            >
+              <option value="all">Mọi trạng thái</option>
+              <option value="paid">Đã thanh toán</option>
+              <option value="unpaid">Chưa thanh toán / Nợ</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+              Lọc từ ngày
+            </label>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+              Đến ngày
+            </label>
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
         </div>
       </div>
 
@@ -237,13 +263,20 @@ export default function InvoicesView({
                   {formatVnd(inv.totalAmount)}
                 </span>
                 <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => setDetailInvoice(inv)}
+                    className="btn-press inline-flex items-center gap-1 whitespace-nowrap rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    Chi tiết
+                  </button>
                   {inv.docType === "order" && (
                     <button
                       onClick={() => onConvertOrderToInvoice(inv.id)}
                       className="btn-press inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      Chuyển Hóa đơn
+                      Chuyển HĐ
                     </button>
                   )}
                   <button
@@ -259,6 +292,127 @@ export default function InvoicesView({
           ))
         )}
       </div>
+
+      {/* Modal Xem chi tiết đầy đủ Hóa đơn / Đơn đặt */}
+      <SpringModal
+        open={Boolean(detailInvoice)}
+        onClose={() => setDetailInvoice(null)}
+        title={
+          detailInvoice
+            ? `Chi tiết ${
+                detailInvoice.docType === "order" ? "Đơn đặt hàng" : "Hóa đơn"
+              } ${detailInvoice.invoiceCode}`
+            : ""
+        }
+      >
+        {detailInvoice && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/70">
+              <div>
+                <p className="text-slate-500">Khách hàng</p>
+                <p className="font-bold text-slate-900 dark:text-white">
+                  {detailInvoice.customerName}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Ngày lập</p>
+                <p className="font-bold text-slate-900 dark:text-white">
+                  {detailInvoice.createdAt}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Phân loại</p>
+                <p className="font-bold text-blue-600 dark:text-blue-400">
+                  {SERVICE_TAG_LABEL[detailInvoice.serviceTag]}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Hình thức thanh toán</p>
+                <p className="font-bold uppercase text-slate-900 dark:text-white">
+                  {detailInvoice.paymentMethod === "transfer"
+                    ? "VietQR / CK"
+                    : detailInvoice.paymentMethod === "card"
+                    ? "Quẹt thẻ"
+                    : "Tiền mặt"}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="font-bold text-slate-700 dark:text-slate-300">
+                Danh sách sản phẩm & dịch vụ ({detailInvoice.items.length})
+              </p>
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
+                {detailInvoice.items.map((it, i) => (
+                  <div
+                    key={i}
+                    className="flex items-center justify-between gap-2 px-3 py-2"
+                  >
+                    <div>
+                      <p className="font-semibold text-slate-900 dark:text-white">
+                        {it.itemName}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {formatVnd(it.unitPrice)} x {it.qty}
+                      </p>
+                    </div>
+                    <span className="whitespace-nowrap font-bold text-slate-900 dark:text-white">
+                      {formatVnd(it.lineTotal)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {detailInvoice.notes && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                <strong>Ghi chú:</strong> {detailInvoice.notes}
+              </div>
+            )}
+
+            <div className="space-y-1 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Tạm tính</span>
+                <span>{formatVnd(detailInvoice.subtotal)}</span>
+              </div>
+              {detailInvoice.discountAmount > 0 && (
+                <div className="flex justify-between text-emerald-600">
+                  <span>Giảm giá</span>
+                  <span>-{formatVnd(detailInvoice.discountAmount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-base font-extrabold text-blue-600 dark:text-blue-400">
+                <span>Tổng cộng</span>
+                <span>{formatVnd(detailInvoice.totalAmount)}</span>
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              {detailInvoice.docType === "order" && (
+                <button
+                  onClick={async () => {
+                    await onConvertOrderToInvoice(detailInvoice.id);
+                    setDetailInvoice(null);
+                  }}
+                  className="btn-press flex-1 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
+                >
+                  Chuyển thành Hóa đơn đã thu
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  const inv = detailInvoice;
+                  setDetailInvoice(null);
+                  setPrintInvoice(inv);
+                }}
+                className="btn-press flex-1 rounded-xl bg-blue-600 py-2.5 text-xs font-bold text-white hover:bg-blue-700"
+              >
+                Mở giao diện In bill
+              </button>
+            </div>
+          </div>
+        )}
+      </SpringModal>
 
       {/* Modal In Hóa đơn K80 / A5 */}
       <SpringModal

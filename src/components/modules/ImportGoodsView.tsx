@@ -1,14 +1,23 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDownToLine, PackagePlus, Plus, Trash2 } from "lucide-react";
-import { Product, Supplier } from "@/types/database";
+import {
+  ArrowDownToLine,
+  Eye,
+  History,
+  PackagePlus,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import { Product, PurchaseOrderRecord, Supplier } from "@/types/database";
 import { formatVnd } from "@/data/mockData";
 import SearchableAutocomplete from "@/components/ui/SearchableAutocomplete";
+import { SpringModal } from "@/components/ui/MotionPrimitives";
 
 interface ImportGoodsViewProps {
   products: Product[];
   suppliers: Supplier[];
+  purchaseOrders: PurchaseOrderRecord[];
   onCreateMultiImport: (payload: {
     supplierId?: string;
     notes?: string;
@@ -35,8 +44,13 @@ interface ImportRowDraft {
 export default function ImportGoodsView({
   products,
   suppliers,
+  purchaseOrders,
   onCreateMultiImport,
 }: ImportGoodsViewProps) {
+  const [subTab, setSubTab] = useState<"create" | "history">("create");
+  const [histFrom, setHistFrom] = useState("");
+  const [histTo, setHistTo] = useState("");
+  const [detailPo, setDetailPo] = useState<PurchaseOrderRecord | null>(null);
   const defaultBatch = `LO-${new Date()
     .toISOString()
     .slice(2, 10)
@@ -136,8 +150,174 @@ export default function ImportGoodsView({
     }
   };
 
+  const filteredOrders = purchaseOrders.filter((po) => {
+    if (histFrom && po.createdDateIso < histFrom) return false;
+    if (histTo && po.createdDateIso > histTo) return false;
+    return true;
+  });
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
+    <div className="space-y-4">
+      <div className="inline-flex rounded-2xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
+        <button
+          type="button"
+          onClick={() => setSubTab("create")}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+            subTab === "create"
+              ? "bg-blue-600 text-white"
+              : "text-slate-600 dark:text-slate-300"
+          }`}
+        >
+          <PackagePlus className="h-4 w-4" />
+          Tạo phiếu nhập mới
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab("history")}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+            subTab === "history"
+              ? "bg-blue-600 text-white"
+              : "text-slate-600 dark:text-slate-300"
+          }`}
+        >
+          <History className="h-4 w-4" />
+          Lịch sử Phiếu nhập ({purchaseOrders.length})
+        </button>
+      </div>
+
+      {subTab === "history" ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 sm:max-w-md dark:border-slate-800 dark:bg-slate-900">
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+                Nhập từ ngày
+              </label>
+              <input
+                type="date"
+                value={histFrom}
+                onChange={(e) => setHistFrom(e.target.value)}
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+                Đến ngày
+              </label>
+              <input
+                type="date"
+                value={histTo}
+                onChange={(e) => setHistTo(e.target.value)}
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+          </div>
+
+          {filteredOrders.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500 dark:border-slate-700">
+              Chưa có phiếu nhập hàng nào.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {filteredOrders.map((po) => (
+                <div
+                  key={po.id}
+                  className="card-interactive flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-900"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {po.orderCode}
+                      </span>
+                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                        {po.items.length} sản phẩm
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Ngày nhập: <strong>{po.createdAt}</strong> • NCC:{" "}
+                      <strong>{po.supplierName}</strong>
+                    </p>
+                    {po.notes && (
+                      <p className="text-[11px] italic text-slate-500">
+                        Ghi chú: {po.notes}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-3 sm:justify-end">
+                    <span className="whitespace-nowrap text-base font-extrabold text-emerald-600 dark:text-emerald-400">
+                      {formatVnd(po.totalCost)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDetailPo(po)}
+                      className="btn-press inline-flex items-center gap-1 whitespace-nowrap rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      Xem chi tiết
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <SpringModal
+            open={Boolean(detailPo)}
+            onClose={() => setDetailPo(null)}
+            title={detailPo ? `Chi tiết Phiếu nhập ${detailPo.orderCode}` : ""}
+          >
+            {detailPo && (
+              <div className="space-y-4 text-xs">
+                <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/70">
+                  <div>
+                    <p className="text-slate-500">Nhà cung cấp</p>
+                    <p className="font-bold text-slate-900 dark:text-white">
+                      {detailPo.supplierName}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Ngày nhập hàng</p>
+                    <p className="font-bold text-slate-900 dark:text-white">
+                      {detailPo.createdAt}
+                    </p>
+                  </div>
+                </div>
+                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
+                  {detailPo.items.map((it, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between gap-2 px-3 py-2.5"
+                    >
+                      <div>
+                        <p className="font-bold text-slate-900 dark:text-white">
+                          #{idx + 1} {it.productName}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Lô: {it.batchCode}
+                          {it.expiryDate ? ` • HSD: ${it.expiryDate}` : ""} • SL:{" "}
+                          {it.qty} x {formatVnd(it.costPrice)}
+                        </p>
+                      </div>
+                      <span className="whitespace-nowrap font-bold text-emerald-600 dark:text-emerald-400">
+                        {formatVnd(it.lineTotal)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {detailPo.notes && (
+                  <p className="rounded-xl bg-amber-50 p-2.5 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+                    <strong>Ghi chú:</strong> {detailPo.notes}
+                  </p>
+                )}
+                <div className="flex justify-between border-t border-slate-100 pt-3 text-base font-extrabold text-emerald-600 dark:border-slate-800 dark:text-emerald-400">
+                  <span>Tổng tiền nhập</span>
+                  <span>{formatVnd(detailPo.totalCost)}</span>
+                </div>
+              </div>
+            )}
+          </SpringModal>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-5">
       {/* Đầu trang cố định bộ đếm số sản phẩm đã thêm */}
       <div className="glass-surface sticky top-16 z-20 flex flex-col gap-3 rounded-2xl border border-slate-200/90 p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
         <div>
@@ -337,5 +517,7 @@ export default function ImportGoodsView({
         </button>
       </div>
     </form>
+      )}
+    </div>
   );
 }

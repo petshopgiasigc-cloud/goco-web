@@ -62,28 +62,43 @@ export default function RemindersView({
       </div>
 
       <div className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-900">
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-        >
-          <option value="all">Mọi trạng thái</option>
-          <option value="due">Đến kỳ (Chưa nhắn)</option>
-          <option value="sent">Đã gửi mã Zalo</option>
-          <option value="booked">Đã đặt lịch quay lại</option>
-        </select>
-        <input
-          type="date"
-          value={fromDate}
-          onChange={(e) => setFromDate(e.target.value)}
-          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-        />
-        <input
-          type="date"
-          value={toDate}
-          onChange={(e) => setToDate(e.target.value)}
-          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-        />
+        <div>
+          <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+            Trạng thái nhắc hẹn
+          </label>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          >
+            <option value="all">Mọi trạng thái</option>
+            <option value="due">Đến kỳ (Chưa nhắn)</option>
+            <option value="sent">Đã gửi mã Zalo</option>
+            <option value="booked">Đã đặt lịch quay lại</option>
+          </select>
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+            Ngày đến hạn (Từ ngày)
+          </label>
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+            Ngày đến hạn (Đến ngày)
+          </label>
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+        </div>
       </div>
 
       <div className="space-y-4">

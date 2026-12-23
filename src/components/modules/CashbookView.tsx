@@ -5,6 +5,7 @@ import {
   ArrowDownCircle,
   ArrowUpCircle,
   Download,
+  Eye,
   Plus,
   Trash2,
   Wallet,
@@ -47,6 +48,7 @@ export default function CashbookView({
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 
+  const [detailEntry, setDetailEntry] = useState<CashflowEntry | null>(null);
   const [openModal, setOpenModal] = useState(false);
   const [entryType, setEntryType] = useState<"income" | "expense">("expense");
   const [category, setCategory] = useState("rent");
@@ -167,41 +169,61 @@ export default function CashbookView({
         </div>
       </div>
 
-      {/* Bộ lọc gọn trên Mobile */}
+      {/* Bộ lọc gọn trên Mobile có nhãn thời gian rõ ràng */}
       <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-900">
-        <select
-          value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value)}
-          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-        >
-          <option value="all">Tất cả Thu & Chi</option>
-          <option value="income">Chỉ Phiếu Thu (+)</option>
-          <option value="expense">Chỉ Phiếu Chi (-)</option>
-        </select>
-        <select
-          value={catFilter}
-          onChange={(e) => setCatFilter(e.target.value)}
-          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-        >
-          <option value="all">Mọi khoản mục</option>
-          {CATEGORIES.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
-        </select>
-        <input
-          type="date"
-          value={fromDate}
-          onChange={(e) => setFromDate(e.target.value)}
-          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-        />
-        <input
-          type="date"
-          value={toDate}
-          onChange={(e) => setToDate(e.target.value)}
-          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-        />
+        <div>
+          <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+            Loại phiếu
+          </label>
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          >
+            <option value="all">Tất cả Thu & Chi</option>
+            <option value="income">Chỉ Phiếu Thu (+)</option>
+            <option value="expense">Chỉ Phiếu Chi (-)</option>
+          </select>
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+            Khoản mục
+          </label>
+          <select
+            value={catFilter}
+            onChange={(e) => setCatFilter(e.target.value)}
+            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          >
+            <option value="all">Mọi khoản mục</option>
+            {CATEGORIES.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+            Lọc từ ngày
+          </label>
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+            Đến ngày
+          </label>
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+        </div>
       </div>
 
       {/* Danh sách phiếu */}
@@ -234,7 +256,7 @@ export default function CashbookView({
                   </p>
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2.5">
+              <div className="flex shrink-0 items-center gap-2">
                 <span
                   className={`whitespace-nowrap text-sm font-extrabold ${
                     item.entryType === "income"
@@ -246,6 +268,13 @@ export default function CashbookView({
                   {formatVnd(item.amount)}
                 </span>
                 <button
+                  onClick={() => setDetailEntry(item)}
+                  title="Xem chi tiết phiếu"
+                  className="rounded-lg border border-slate-200 p-1.5 text-blue-600 hover:bg-blue-50 dark:border-slate-700 dark:text-blue-400"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                </button>
+                <button
                   onClick={() => onDeleteCashflow(item.id)}
                   className="rounded-lg p-1 text-slate-400 hover:text-rose-500"
                 >
@@ -256,6 +285,54 @@ export default function CashbookView({
           ))
         )}
       </div>
+
+      {/* Modal xem chi tiết Phiếu Thu / Chi */}
+      <SpringModal
+        open={Boolean(detailEntry)}
+        onClose={() => setDetailEntry(null)}
+        title={
+          detailEntry?.entryType === "income"
+            ? "Chi tiết Phiếu Thu (+)"
+            : "Chi tiết Phiếu Chi (-)"
+        }
+      >
+        {detailEntry && (
+          <div className="space-y-3 text-sm">
+            <div className="rounded-2xl bg-slate-50 p-4 text-center dark:bg-slate-800/70">
+              <p className="text-xs text-slate-500">Số tiền ghi nhận</p>
+              <p
+                className={`mt-1 text-2xl font-extrabold ${
+                  detailEntry.entryType === "income"
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-rose-600 dark:text-rose-400"
+                }`}
+              >
+                {detailEntry.entryType === "income" ? "+" : "-"}
+                {formatVnd(detailEntry.amount)}
+              </p>
+            </div>
+            <div className="space-y-2 rounded-xl border border-slate-200 p-3.5 text-xs dark:border-slate-700">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Ngày lập phiếu:</span>
+                <span className="font-bold">{detailEntry.entryDate}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Khoản mục:</span>
+                <span className="font-bold">
+                  {CATEGORIES.find((c) => c.id === detailEntry.category)
+                    ?.label ?? detailEntry.category}
+                </span>
+              </div>
+              <div className="border-t border-slate-100 pt-2 dark:border-slate-800">
+                <p className="text-slate-500">Diễn giải / Ghi chú:</p>
+                <p className="mt-1 font-medium text-slate-800 dark:text-slate-200">
+                  {detailEntry.description || "Không có ghi chú thêm"}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+      </SpringModal>
 
       {/* Modal lập phiếu */}
       <SpringModal
