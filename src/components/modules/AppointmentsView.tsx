@@ -168,9 +168,9 @@ export default function AppointmentsView({
         </button>
       </div>
 
-      {/* Bộ lọc gọn gàng */}
-      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-4 sm:items-end dark:border-slate-800 dark:bg-slate-900">
-        <div>
+      {/* Bộ lọc gọn gàng — 1 cột trên điện thoại để không chồng ô ngày */}
+      <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-2 lg:grid-cols-4 lg:items-end dark:border-slate-800 dark:bg-slate-900">
+        <div className="min-w-0">
           <label className="mb-1 block text-[11px] font-semibold text-slate-500">
             Ngày xem lịch hẹn
           </label>

@@ -187,7 +187,7 @@ export default function ImportGoodsView({
 
       {subTab === "history" ? (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 sm:max-w-md dark:border-slate-800 dark:bg-slate-900">
+          <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 sm:max-w-md sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-900">
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-500">
                 Nhập từ ngày
@@ -461,8 +461,8 @@ export default function ImportGoodsView({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5 sm:col-span-3">
-                  <div>
+                <div className="grid grid-cols-1 gap-2.5 sm:col-span-3 sm:grid-cols-2">
+                  <div className="min-w-0">
                     <label className="mb-1 block text-[11px] font-semibold text-slate-500">
                       Mã lô
                     </label>

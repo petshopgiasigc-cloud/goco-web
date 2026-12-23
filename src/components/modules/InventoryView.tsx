@@ -653,8 +653,8 @@ export default function InventoryView({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 sm:col-span-3">
-                  <div>
+                <div className="grid grid-cols-1 gap-2 sm:col-span-3 sm:grid-cols-2">
+                  <div className="min-w-0">
                     <label className="text-[11px] font-semibold text-slate-500">
                       Mã lô
                     </label>
@@ -836,28 +836,43 @@ export default function InventoryView({
       {/* TAB 6: LỊCH SỬ KHO */}
       {subTab === "logs" && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-900">
-            <select
-              value={logTypeFilter}
-              onChange={(e) => setLogTypeFilter(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            >
-              <option value="all">Tất cả biến động</option>
-              <option value="in">Chỉ Nhập kho (+)</option>
-              <option value="out">Chỉ Xuất / Bán (-)</option>
-            </select>
-            <input
-              type="date"
-              value={logFromDate}
-              onChange={(e) => setLogFromDate(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
-            <input
-              type="date"
-              value={logToDate}
-              onChange={(e) => setLogToDate(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
+          <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-900">
+            <div className="min-w-0">
+              <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+                Loại biến động
+              </label>
+              <select
+                value={logTypeFilter}
+                onChange={(e) => setLogTypeFilter(e.target.value)}
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                <option value="all">Tất cả biến động</option>
+                <option value="in">Chỉ Nhập kho (+)</option>
+                <option value="out">Chỉ Xuất / Bán (-)</option>
+              </select>
+            </div>
+            <div className="min-w-0">
+              <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+                Từ ngày
+              </label>
+              <input
+                type="date"
+                value={logFromDate}
+                onChange={(e) => setLogFromDate(e.target.value)}
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+            <div className="min-w-0">
+              <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+                Đến ngày
+              </label>
+              <input
+                type="date"
+                value={logToDate}
+                onChange={(e) => setLogToDate(e.target.value)}
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
           </div>
 
           <div className="space-y-2.5">

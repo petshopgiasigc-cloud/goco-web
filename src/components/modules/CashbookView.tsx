@@ -128,35 +128,37 @@ export default function CashbookView({
             hàng.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-3 gap-1.5 sm:flex sm:items-center sm:gap-2">
           <button
             onClick={exportCsv}
-            className="btn-press inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            className="btn-press inline-flex h-10 items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:px-3.5 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
-            <Download className="h-4 w-4 text-emerald-600" />
-            Xuất Excel
+            <Download className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+            <span>Excel</span>
           </button>
           <button
             onClick={() => {
+              setEditingId(null);
               setEntryType("income");
               setCategory("sales");
               setOpenModal(true);
             }}
-            className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+            className="btn-press inline-flex h-10 items-center justify-center gap-1 whitespace-nowrap rounded-xl bg-emerald-600 px-2.5 text-xs font-bold text-white hover:bg-emerald-700 sm:px-3.5"
           >
-            <Plus className="h-4 w-4" />
-            Lập Phiếu Thu
+            <Plus className="h-3.5 w-3.5 shrink-0" />
+            <span>Phiếu Thu</span>
           </button>
           <button
             onClick={() => {
+              setEditingId(null);
               setEntryType("expense");
               setCategory("rent");
               setOpenModal(true);
             }}
-            className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+            className="btn-press inline-flex h-10 items-center justify-center gap-1 whitespace-nowrap rounded-xl bg-rose-600 px-2.5 text-xs font-bold text-white hover:bg-rose-700 sm:px-3.5"
           >
-            <Plus className="h-4 w-4" />
-            Lập Phiếu Chi
+            <Plus className="h-3.5 w-3.5 shrink-0" />
+            <span>Phiếu Chi</span>
           </button>
         </div>
       </div>
@@ -186,8 +188,8 @@ export default function CashbookView({
         </div>
       </div>
 
-      {/* Bộ lọc gọn trên Mobile có nhãn thời gian rõ ràng */}
-      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-900">
+      {/* Bộ lọc gọn trên Mobile — 1 cột tránh chồng ô ngày */}
+      <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-2 lg:grid-cols-4 dark:border-slate-800 dark:bg-slate-900">
         <div>
           <label className="mb-1 block text-[11px] font-semibold text-slate-500">
             Loại phiếu
@@ -448,7 +450,7 @@ export default function CashbookView({
               ))}
             </select>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                 Số tiền (VNĐ) *

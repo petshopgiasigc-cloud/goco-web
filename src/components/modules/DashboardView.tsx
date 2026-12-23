@@ -202,8 +202,8 @@ export default function DashboardView({
         </div>
 
         {/* Hàng 2: Chọn khoảng ngày tùy chỉnh + Nút thao tác nhanh */}
-        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:items-end">
-          <div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
+          <div className="min-w-0">
             <label className="mb-1 block text-[11px] font-semibold text-slate-500">
               Từ ngày
             </label>
@@ -214,10 +214,10 @@ export default function DashboardView({
                 setFromDate(e.target.value);
                 setPreset("custom");
               }}
-              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="mb-1 block text-[11px] font-semibold text-slate-500">
               Đến ngày
             </label>
@@ -228,7 +228,7 @@ export default function DashboardView({
                 setToDate(e.target.value);
                 setPreset("custom");
               }}
-              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </div>
           <button
