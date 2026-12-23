@@ -78,6 +78,7 @@ import {
   saveServiceInDb,
   saveShopSettingsInDb,
   settleCustomerDebtInDb,
+  updateAppointmentInDb,
   updateAppointmentStatusInDb,
   updateBoardingRoomStatusInDb,
   updateCashflowEntryInDb,
@@ -1059,6 +1060,21 @@ export default function AppShell() {
     }
   };
 
+  const handleUpdateAppointment = async (item: Appointment) => {
+    setAppointments((prev) =>
+      prev.map((a) => (a.id === item.id ? item : a))
+    );
+    pushToast("Đã cập nhật thông tin & tag lịch hẹn");
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await updateAppointmentInDb(supabase, item);
+      await syncFromSupabase(false);
+    } catch {
+      pushToast("Lỗi cập nhật lịch hẹn.", "error");
+    }
+  };
+
   const handleUpdateAppointmentStatus = async (
     id: string,
     status: Appointment["status"]
@@ -1727,8 +1743,10 @@ export default function AppShell() {
                 <AppointmentsView
                   staff={staff}
                   appointments={appointments}
+                  canEdit={canEdit}
                   canDelete={canDelete}
                   onAddAppointment={handleAddAppointment}
+                  onUpdateAppointment={handleUpdateAppointment}
                   onUpdateStatus={handleUpdateAppointmentStatus}
                   onDeleteAppointment={handleDeleteAppointment}
                 />

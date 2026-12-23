@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   Calendar,
+  Edit3,
   MapPin,
   Plus,
   Scissors,
@@ -17,8 +18,10 @@ import { SpringModal } from "@/components/ui/MotionPrimitives";
 interface AppointmentsViewProps {
   staff: StaffMember[];
   appointments: Appointment[];
+  canEdit: boolean;
   canDelete: boolean;
   onAddAppointment: (item: Appointment) => void;
+  onUpdateAppointment: (item: Appointment) => void;
   onUpdateStatus: (id: string, status: Appointment["status"]) => void;
   onDeleteAppointment: (id: string) => void;
 }
@@ -48,12 +51,15 @@ const STATUS_META: Record<
 
 export default function AppointmentsView({
   appointments,
+  canEdit,
   canDelete,
   onAddAppointment,
+  onUpdateAppointment,
   onUpdateStatus,
   onDeleteAppointment,
 }: AppointmentsViewProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingAppt, setEditingAppt] = useState<Appointment | null>(null);
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
   const [petName, setPetName] = useState("");
@@ -92,32 +98,66 @@ export default function AppointmentsView({
     .reduce((s, a) => s + (a.petCount || 1), 0);
 
   const openQuickSlot = (slot: string) => {
+    setEditingAppt(null);
+    setCustomerName("");
+    setPhone("");
+    setPetName("");
+    setPetSpecies("dog");
+    setPetCount("1");
+    setServiceName("Combo Cắt tỉa Spa");
+    setCategory("spa");
     setSelectedSlot(slot);
+    setNotes("");
+    setMapLink("");
+    setPickupAddress("");
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (appt: Appointment) => {
+    setEditingAppt(appt);
+    setCustomerName(appt.customerName);
+    setPhone(appt.phone);
+    setPetName(appt.petName === "Chưa rõ tên" ? "" : appt.petName);
+    setPetSpecies(appt.petSpecies === "cat" ? "cat" : "dog");
+    setPetCount(String(appt.petCount || 1));
+    setServiceName(appt.serviceName);
+    setCategory(appt.category);
+    setSelectedSlot(appt.timeSlot);
+    setNotes(appt.notes ?? "");
+    setMapLink(appt.mapLink ?? "");
+    setPickupAddress(appt.pickupAddress ?? "");
     setIsModalOpen(true);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customerName.trim() || !petName.trim()) return;
+    if (!customerName.trim()) return;
 
-    onAddAppointment({
-      id: `ap-${Date.now()}`,
-      appointmentDate: filterDate,
+    const payload: Appointment = {
+      id: editingAppt ? editingAppt.id : `ap-${Date.now()}`,
+      appointmentDate: editingAppt ? editingAppt.appointmentDate : filterDate,
       timeSlot: selectedSlot,
       staffId: "",
       customerName: customerName.trim(),
       phone: phone.trim(),
-      petName: petName.trim(),
+      petName: petName.trim() || "Chưa rõ tên",
       petSpecies,
       petCount: Math.max(1, Number(petCount) || 1),
-      serviceName,
+      serviceName: serviceName.trim() || "Dịch vụ Gocopet",
       category,
-      status: "scheduled",
+      status: editingAppt ? editingAppt.status : "scheduled",
       notes: notes.trim() || undefined,
       mapLink: mapLink.trim() || undefined,
       pickupAddress: pickupAddress.trim() || undefined,
-    });
+    };
 
+    if (editingAppt) {
+      onUpdateAppointment(payload);
+    } else {
+      onAddAppointment(payload);
+    }
+
+    setEditingAppt(null);
     setCustomerName("");
     setPhone("");
     setPetName("");
@@ -162,7 +202,7 @@ export default function AppointmentsView({
           </div>
         </div>
         <button
-          onClick={() => setIsModalOpen(true)}
+          onClick={() => openQuickSlot(TIME_SLOTS[0])}
           className="btn-press inline-flex items-center justify-center gap-2 self-start rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-blue-700"
         >
           <Plus className="h-4 w-4" />
@@ -281,14 +321,26 @@ export default function AppointmentsView({
                               </span>
                             )}
                           </p>
-                          {canDelete && (
-                            <button
-                              onClick={() => onDeleteAppointment(appt.id)}
-                              className="rounded p-1 opacity-60 hover:opacity-100"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
+                          <div className="flex shrink-0 items-center gap-1">
+                            {canEdit && (
+                              <button
+                                onClick={() => openEditModal(appt)}
+                                title="Sửa lịch / Đổi tag"
+                                className="rounded p-1 opacity-70 hover:bg-white/60 hover:opacity-100"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                onClick={() => onDeleteAppointment(appt.id)}
+                                title="Xóa lịch"
+                                className="rounded p-1 opacity-70 hover:bg-white/60 hover:opacity-100"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         <p className="mt-1 font-semibold opacity-95">
@@ -351,11 +403,14 @@ export default function AppointmentsView({
         })}
       </div>
 
-      {/* Modal Đặt lịch mới (không cần phân công nhân viên) */}
+      {/* Modal Đặt / Sửa lịch hẹn (Tên bé có thể bỏ trống) */}
       <SpringModal
         open={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title="Đặt lịch hẹn mới"
+        onClose={() => {
+          setEditingAppt(null);
+          setIsModalOpen(false);
+        }}
+        title={editingAppt ? "Chỉnh sửa lịch hẹn & Tag" : "Đặt lịch hẹn mới"}
       >
         <form onSubmit={handleSubmit} className="space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -385,12 +440,12 @@ export default function AppointmentsView({
           <div className="grid grid-cols-3 gap-2">
             <div>
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Tên bé *
+                Tên bé (có thể bỏ trống)
               </label>
               <input
-                required
                 value={petName}
                 onChange={(e) => setPetName(e.target.value)}
+                placeholder="Bỏ trống nếu chưa biết"
                 className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-base sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>

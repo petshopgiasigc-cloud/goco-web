@@ -803,11 +803,12 @@ export async function createAppointmentInDb(
     customerId = newCus.id;
   }
 
+  const petNameClean = item.petName.trim() || "Chưa rõ tên";
   const { data: existingPet } = await supabase
     .from("pets")
     .select("id")
     .eq("customer_id", customerId)
-    .eq("name", item.petName)
+    .eq("name", petNameClean)
     .maybeSingle();
 
   let petId = existingPet?.id;
@@ -816,7 +817,7 @@ export async function createAppointmentInDb(
       .from("pets")
       .insert({
         customer_id: customerId,
-        name: item.petName,
+        name: petNameClean,
         species: item.petSpecies,
       })
       .select("id")
@@ -847,6 +848,33 @@ export async function createAppointmentInDb(
     pickup_address: item.pickupAddress?.trim() || null,
   });
   if (apptError) throw apptError;
+}
+
+export async function updateAppointmentInDb(
+  supabase: SupabaseClient,
+  item: Appointment
+) {
+  const { data: svc } = await supabase
+    .from("services")
+    .select("id")
+    .ilike("name", `%${item.serviceName.split(" ")[0]}%`)
+    .limit(1)
+    .maybeSingle();
+
+  const { error } = await supabase
+    .from("appointments")
+    .update({
+      appointment_date: item.appointmentDate,
+      start_time: item.timeSlot,
+      service_id: svc?.id ?? null,
+      status: item.status,
+      pet_count: item.petCount || 1,
+      notes: item.notes?.trim() || null,
+      map_link: item.mapLink?.trim() || null,
+      pickup_address: item.pickupAddress?.trim() || null,
+    })
+    .eq("id", item.id);
+  if (error) throw error;
 }
 
 export async function updateAppointmentStatusInDb(
