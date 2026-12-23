@@ -17,6 +17,7 @@ export interface Pet {
   weightKg: number;
   ageText: string;
   allergies?: string;
+  photoUrl?: string;
   lastVisit: string;
   nextVaccineDate?: string;
 }
@@ -26,6 +27,8 @@ export interface Customer {
   fullName: string;
   phone: string;
   zaloOrFb: string;
+  address?: string;
+  debtAmount?: number;
   totalVisits: number;
   totalSpent: number;
   pets: Pet[];
@@ -33,7 +36,7 @@ export interface Customer {
 
 export interface Appointment {
   id: string;
-  timeSlot: string; // e.g. "09:00", "10:00"
+  timeSlot: string;
   staffId: string;
   customerName: string;
   phone: string;
@@ -63,6 +66,7 @@ export interface BoardingRoom {
   roomType: "standard" | "vip" | "isolation";
   dailyRate: number;
   status: "available" | "occupied" | "cleaning";
+  petId?: string;
   petName?: string;
   ownerName?: string;
   checkIn?: string;
@@ -73,6 +77,7 @@ export interface BoardingRoom {
 export interface Product {
   id: string;
   sku: string;
+  barcode?: string;
   name: string;
   category: "food" | "accessory" | "medicine" | "hygiene";
   sellPrice: number;

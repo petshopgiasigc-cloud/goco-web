@@ -1,23 +1,92 @@
 "use client";
 
 import { useState } from "react";
-import { FileHeart, Search, Syringe, User } from "lucide-react";
-import { Customer, MedicalRecord } from "@/types/database";
+import {
+  Camera,
+  FileHeart,
+  PawPrint,
+  Plus,
+  Search,
+  Syringe,
+  User,
+  UserPlus,
+} from "lucide-react";
+import { Customer, MedicalRecord, StaffMember } from "@/types/database";
 import { formatVnd } from "@/data/mockData";
+import { SpringModal } from "@/components/ui/MotionPrimitives";
 
 interface CustomersPetsViewProps {
   customers: Customer[];
   medicalRecords: MedicalRecord[];
+  staff: StaffMember[];
+  onCreateCustomer: (payload: {
+    fullName: string;
+    phone: string;
+    zaloOrFb: string;
+    address: string;
+  }) => Promise<void>;
+  onCreatePet: (payload: {
+    customerId: string;
+    name: string;
+    species: "dog" | "cat" | "other";
+    breed: string;
+    weightKg: number;
+    allergies: string;
+    photoFile?: File | null;
+  }) => Promise<void>;
+  onCreateMedicalRecord: (payload: {
+    customerId: string;
+    petId: string;
+    vetId: string;
+    recordType: "exam" | "vaccine" | "deworm" | "spa_note";
+    diagnosis: string;
+    medicineOrVaccine: string;
+    nextDueDate: string;
+  }) => Promise<void>;
 }
 
 export default function CustomersPetsView({
   customers,
   medicalRecords,
+  staff,
+  onCreateCustomer,
+  onCreatePet,
+  onCreateMedicalRecord,
 }: CustomersPetsViewProps) {
   const [query, setQuery] = useState("");
   const [selectedCustomerId, setSelectedCustomerId] = useState(
     customers[0]?.id ?? ""
   );
+
+  // Modals
+  const [openCustomerModal, setOpenCustomerModal] = useState(false);
+  const [openPetModal, setOpenPetModal] = useState(false);
+  const [openMedicalModal, setOpenMedicalModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Customer form
+  const [cusName, setCusName] = useState("");
+  const [cusPhone, setCusPhone] = useState("");
+  const [cusZalo, setCusZalo] = useState("");
+  const [cusAddress, setCusAddress] = useState("");
+
+  // Pet form
+  const [petName, setPetName] = useState("");
+  const [petSpecies, setPetSpecies] = useState<"dog" | "cat" | "other">("dog");
+  const [petBreed, setPetBreed] = useState("");
+  const [petWeight, setPetWeight] = useState("");
+  const [petAllergies, setPetAllergies] = useState("");
+  const [petPhotoFile, setPetPhotoFile] = useState<File | null>(null);
+
+  // Medical record form
+  const [medPetId, setMedPetId] = useState("");
+  const [medVetId, setMedVetId] = useState(staff[0]?.id ?? "");
+  const [medType, setMedType] = useState<
+    "exam" | "vaccine" | "deworm" | "spa_note"
+  >("vaccine");
+  const [medDiagnosis, setMedDiagnosis] = useState("");
+  const [medMedicine, setMedMedicine] = useState("");
+  const [medNextDue, setMedNextDue] = useState("");
 
   const filtered = customers.filter(
     (c) =>
@@ -35,26 +104,106 @@ export default function CustomersPetsView({
       selectedCustomer.pets.some((pet) => pet.id === r.petId)
   );
 
+  const handleAddCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cusName.trim() || !cusPhone.trim()) return;
+    setSubmitting(true);
+    try {
+      await onCreateCustomer({
+        fullName: cusName,
+        phone: cusPhone,
+        zaloOrFb: cusZalo,
+        address: cusAddress,
+      });
+      setCusName("");
+      setCusPhone("");
+      setCusZalo("");
+      setCusAddress("");
+      setOpenCustomerModal(false);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAddPet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCustomer || !petName.trim()) return;
+    setSubmitting(true);
+    try {
+      await onCreatePet({
+        customerId: selectedCustomer.id,
+        name: petName,
+        species: petSpecies,
+        breed: petBreed,
+        weightKg: Number(petWeight) || 0,
+        allergies: petAllergies,
+        photoFile: petPhotoFile,
+      });
+      setPetName("");
+      setPetBreed("");
+      setPetWeight("");
+      setPetAllergies("");
+      setPetPhotoFile(null);
+      setOpenPetModal(false);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAddMedical = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCustomer) return;
+    const targetPetId = medPetId || selectedCustomer.pets[0]?.id;
+    if (!targetPetId || !medDiagnosis.trim()) return;
+    setSubmitting(true);
+    try {
+      await onCreateMedicalRecord({
+        customerId: selectedCustomer.id,
+        petId: targetPetId,
+        vetId: medVetId,
+        recordType: medType,
+        diagnosis: medDiagnosis,
+        medicineOrVaccine: medMedicine,
+        nextDueDate: medNextDue,
+      });
+      setMedDiagnosis("");
+      setMedMedicine("");
+      setMedNextDue("");
+      setOpenMedicalModal(false);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">
-            Khách hàng, Thú cưng & Bệnh án
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+            Khách hàng, Thú cưng & Sổ Bệnh án
           </h2>
-          <p className="text-sm text-slate-500">
-            Lưu thông tin chủ nuôi, cân nặng, dị ứng, lịch sử khám bệnh và mũi
-            tiêm phòng của từng bé.
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Quản lý hồ sơ chủ nuôi, ảnh thú cưng, bệnh án/tiêm phòng và tự động
+            tạo lịch nhắc hẹn.
           </p>
         </div>
-        <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm tên chủ, SĐT, tên bé..."
-            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:border-blue-500 focus:outline-none"
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 sm:w-64 sm:flex-none">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Tìm tên chủ, SĐT, tên bé..."
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            />
+          </div>
+          <button
+            onClick={() => setOpenCustomerModal(true)}
+            className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700"
+          >
+            <UserPlus className="h-4 w-4" />
+            Thêm khách
+          </button>
         </div>
       </div>
 
@@ -65,35 +214,35 @@ export default function CustomersPetsView({
             <button
               key={customer.id}
               onClick={() => setSelectedCustomerId(customer.id)}
-              className={`w-full rounded-2xl border p-4 text-left transition ${
+              className={`card-interactive w-full rounded-2xl border p-4 text-left ${
                 selectedCustomer?.id === customer.id
-                  ? "border-blue-500 bg-blue-50/50 ring-1 ring-blue-500/30"
-                  : "border-slate-200 bg-white hover:border-slate-300"
+                  ? "border-blue-500 bg-blue-50/60 ring-1 ring-blue-500/30 dark:border-blue-500 dark:bg-blue-950/40"
+                  : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
               }`}
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                     <User className="h-5 w-5" />
                   </div>
                   <div>
-                    <p className="font-semibold text-slate-900">
+                    <p className="font-semibold text-slate-900 dark:text-slate-100">
                       {customer.fullName}
                     </p>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       {customer.phone} • {customer.zaloOrFb}
                     </p>
                   </div>
                 </div>
-                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
-                  {customer.totalVisits} lượt
+                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                  {customer.pets.length} bé
                 </span>
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {customer.pets.map((pet) => (
                   <span
                     key={pet.id}
-                    className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700"
+                    className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300"
                   >
                     {pet.species === "dog" ? "🐶" : "🐱"} {pet.name} ({pet.breed}
                     )
@@ -108,21 +257,31 @@ export default function CustomersPetsView({
         <div className="space-y-4 lg:col-span-7">
           {selectedCustomer ? (
             <>
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
                   <div>
-                    <h3 className="text-lg font-bold text-slate-900">
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">
                       {selectedCustomer.fullName}
                     </h3>
-                    <p className="text-sm text-slate-500">
+                    <p className="text-sm text-slate-500 dark:text-slate-400">
                       {selectedCustomer.phone} • {selectedCustomer.zaloOrFb}
                     </p>
                   </div>
-                  <div className="text-right">
-                    <p className="text-xs text-slate-500">Tổng chi tiêu</p>
-                    <p className="text-lg font-bold text-blue-600">
-                      {formatVnd(selectedCustomer.totalSpent)}
-                    </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setOpenPetModal(true)}
+                      className="btn-press inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+                    >
+                      <PawPrint className="h-3.5 w-3.5" />+ Thêm thú cưng
+                    </button>
+                    {selectedCustomer.totalSpent > 0 && (
+                      <div className="text-right">
+                        <p className="text-[11px] text-slate-500">Chi tiêu</p>
+                        <p className="text-sm font-bold text-blue-600 dark:text-blue-400">
+                          {formatVnd(selectedCustomer.totalSpent)}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -130,27 +289,40 @@ export default function CustomersPetsView({
                   {selectedCustomer.pets.map((pet) => (
                     <div
                       key={pet.id}
-                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+                      className="card-interactive flex gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/60"
                     >
-                      <div className="flex items-center justify-between">
-                        <p className="font-bold text-slate-900">
-                          {pet.species === "dog" ? "🐶" : "🐱"} {pet.name}
-                        </p>
-                        <span className="text-xs font-medium text-slate-500">
-                          {pet.weightKg} kg
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs text-slate-600">
-                        Giống: {pet.breed} • {pet.ageText}
-                      </p>
-                      {pet.allergies && (
-                        <p className="mt-1.5 rounded-md bg-rose-50 px-2 py-1 text-xs font-medium text-rose-700">
-                          Lưu ý dị ứng: {pet.allergies}
-                        </p>
+                      {pet.photoUrl ? (
+                        <img
+                          src={pet.photoUrl}
+                          alt={pet.name}
+                          className="h-16 w-16 shrink-0 rounded-xl object-cover ring-1 ring-slate-200 dark:ring-slate-700"
+                        />
+                      ) : (
+                        <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-blue-100/70 text-2xl dark:bg-blue-950/70">
+                          {pet.species === "dog" ? "🐶" : "🐱"}
+                        </div>
                       )}
-                      <div className="mt-2.5 flex items-center gap-1.5 text-xs text-violet-700">
-                        <Syringe className="h-3.5 w-3.5" />
-                        Tái chủng dự kiến: {pet.nextVaccineDate ?? "Chưa đặt"}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="truncate font-bold text-slate-900 dark:text-white">
+                            {pet.name}
+                          </p>
+                          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                            {pet.weightKg} kg
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-slate-600 dark:text-slate-300">
+                          {pet.breed}
+                        </p>
+                        {pet.allergies && (
+                          <p className="mt-1 rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                            Dị ứng: {pet.allergies}
+                          </p>
+                        )}
+                        <div className="mt-1.5 flex items-center gap-1 text-[11px] text-violet-700 dark:text-violet-300">
+                          <Syringe className="h-3 w-3" />
+                          Tái chủng: {pet.nextVaccineDate ?? "Theo sổ bệnh án"}
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -158,41 +330,55 @@ export default function CustomersPetsView({
               </div>
 
               {/* Sổ bệnh án & Tiêm phòng */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-                <div className="flex items-center gap-2">
-                  <FileHeart className="h-5 w-5 text-blue-600" />
-                  <h4 className="font-semibold text-slate-900">
-                    Lịch sử khám bệnh & Tiêm phòng
-                  </h4>
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <FileHeart className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                    <h4 className="font-semibold text-slate-900 dark:text-white">
+                      Lịch sử khám bệnh & Tiêm phòng
+                    </h4>
+                  </div>
+                  {selectedCustomer.pets.length > 0 && (
+                    <button
+                      onClick={() => {
+                        setMedPetId(selectedCustomer.pets[0].id);
+                        setOpenMedicalModal(true);
+                      }}
+                      className="btn-press inline-flex items-center gap-1 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Ghi bệnh án / Tiêm
+                    </button>
+                  )}
                 </div>
                 <div className="mt-4 space-y-3">
                   {relatedRecords.length === 0 ? (
-                    <p className="text-sm text-slate-500">
+                    <p className="text-sm text-slate-500 dark:text-slate-400">
                       Chưa có bệnh án nào được ghi nhận cho khách hàng này.
                     </p>
                   ) : (
                     relatedRecords.map((rec) => (
                       <div
                         key={rec.id}
-                        className="rounded-xl border border-slate-100 bg-slate-50 p-3.5"
+                        className="rounded-xl border border-slate-100 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-800/60"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-sm font-bold text-slate-900">
+                          <span className="text-sm font-bold text-slate-900 dark:text-white">
                             Bé {rec.petName} • {rec.visitDate}
                           </span>
-                          <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-700">
+                          <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-300">
                             {rec.vetName}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-slate-700">
+                        <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">
                           <strong>Chẩn đoán / Nội dung:</strong> {rec.diagnosis}
                         </p>
-                        <p className="mt-0.5 text-xs text-slate-700">
+                        <p className="mt-0.5 text-xs text-slate-700 dark:text-slate-300">
                           <strong>Thuốc / Vaccine:</strong>{" "}
                           {rec.medicineOrVaccine}
                         </p>
                         {rec.nextDueDate && (
-                          <p className="mt-1 text-xs font-semibold text-amber-700">
+                          <p className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
                             Hẹn tái khám / nhắc lại: {rec.nextDueDate}
                           </p>
                         )}
@@ -203,12 +389,284 @@ export default function CustomersPetsView({
               </div>
             </>
           ) : (
-            <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500">
+            <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
               Chọn một khách hàng để xem hồ sơ thú cưng và bệnh án.
             </div>
           )}
         </div>
       </div>
+
+      {/* Modal 1: Thêm Khách hàng mới */}
+      <SpringModal
+        open={openCustomerModal}
+        onClose={() => setOpenCustomerModal(false)}
+        title="Thêm khách hàng (Chủ nuôi) mới"
+      >
+        <form onSubmit={handleAddCustomer} className="space-y-4">
+          <div>
+            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Họ tên chủ nuôi *
+            </label>
+            <input
+              required
+              value={cusName}
+              onChange={(e) => setCusName(e.target.value)}
+              placeholder="VD: Chị Lan Anh"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Số điện thoại *
+              </label>
+              <input
+                required
+                value={cusPhone}
+                onChange={(e) => setCusPhone(e.target.value)}
+                placeholder="09xx xxx xxx"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Zalo / Facebook
+              </label>
+              <input
+                value={cusZalo}
+                onChange={(e) => setCusZalo(e.target.value)}
+                placeholder="Zalo: Lan Anh"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Địa chỉ
+            </label>
+            <input
+              value={cusAddress}
+              onChange={(e) => setCusAddress(e.target.value)}
+              placeholder="Quận / Phường..."
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-press w-full rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {submitting ? "Đang lưu..." : "Lưu khách hàng mới"}
+          </button>
+        </form>
+      </SpringModal>
+
+      {/* Modal 2: Thêm Thú cưng + Upload ảnh */}
+      <SpringModal
+        open={openPetModal}
+        onClose={() => setOpenPetModal(false)}
+        title={`Thêm thú cưng cho ${selectedCustomer?.fullName ?? ""}`}
+      >
+        <form onSubmit={handleAddPet} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Tên bé *
+              </label>
+              <input
+                required
+                value={petName}
+                onChange={(e) => setPetName(e.target.value)}
+                placeholder="VD: Bơ"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Loài
+              </label>
+              <select
+                value={petSpecies}
+                onChange={(e) =>
+                  setPetSpecies(e.target.value as "dog" | "cat" | "other")
+                }
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                <option value="dog">🐶 Chó</option>
+                <option value="cat">🐱 Mèo</option>
+                <option value="other">🐾 Khác</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Giống
+              </label>
+              <input
+                value={petBreed}
+                onChange={(e) => setPetBreed(e.target.value)}
+                placeholder="VD: Corgi, Poodle..."
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Cân nặng (kg)
+              </label>
+              <input
+                type="number"
+                step="0.1"
+                value={petWeight}
+                onChange={(e) => setPetWeight(e.target.value)}
+                placeholder="4.5"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Tiền sử dị ứng / Lưu ý
+            </label>
+            <input
+              value={petAllergies}
+              onChange={(e) => setPetAllergies(e.target.value)}
+              placeholder="VD: Dị ứng sữa bò, sợ máy sấy..."
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-blue-300 bg-blue-50/50 p-3 text-xs font-semibold text-blue-700 transition hover:bg-blue-50 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300">
+              <Camera className="h-4 w-4" />
+              {petPhotoFile
+                ? `Đã chọn ảnh: ${petPhotoFile.name}`
+                : "Chọn / Chụp ảnh bé (lưu Supabase Storage)"}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => setPetPhotoFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
+          </div>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-press w-full rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {submitting ? "Đang tải ảnh & lưu..." : "Lưu hồ sơ thú cưng"}
+          </button>
+        </form>
+      </SpringModal>
+
+      {/* Modal 3: Ghi Bệnh án / Sổ tiêm phòng (Tự động tạo nhắc hẹn) */}
+      <SpringModal
+        open={openMedicalModal}
+        onClose={() => setOpenMedicalModal(false)}
+        title="Ghi Bệnh án / Tiêm phòng & Tự tạo Nhắc hẹn"
+      >
+        <form onSubmit={handleAddMedical} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Chọn thú cưng
+              </label>
+              <select
+                value={medPetId}
+                onChange={(e) => setMedPetId(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                {(selectedCustomer?.pets ?? []).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.breed})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Loại hồ sơ
+              </label>
+              <select
+                value={medType}
+                onChange={(e) =>
+                  setMedType(
+                    e.target.value as "exam" | "vaccine" | "deworm" | "spa_note"
+                  )
+                }
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                <option value="vaccine">Tiêm Vaccine</option>
+                <option value="exam">Khám & Điều trị</option>
+                <option value="deworm">Tẩy giun / Ve rận</option>
+                <option value="spa_note">Ghi chú Spa / Cắt tỉa</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Bác sĩ / Nhân viên phụ trách
+            </label>
+            <select
+              value={medVetId}
+              onChange={(e) => setMedVetId(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            >
+              {staff.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.fullName}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Chẩn đoán / Ghi chú khám *
+            </label>
+            <input
+              required
+              value={medDiagnosis}
+              onChange={(e) => setMedDiagnosis(e.target.value)}
+              placeholder="VD: Sức khỏe tốt, đủ điều kiện tiêm phòng mũi 2"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Thuốc / Loại Vaccine đã dùng
+            </label>
+            <input
+              value={medMedicine}
+              onChange={(e) => setMedMedicine(e.target.value)}
+              placeholder="VD: Vaccine Vanguard Plus 5/L4"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Ngày hẹn tái chủng / tái khám (Tự động đẩy sang tab Nhắc hẹn)
+            </label>
+            <input
+              type="date"
+              value={medNextDue}
+              onChange={(e) => setMedNextDue(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-press w-full rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {submitting ? "Đang lưu..." : "Lưu bệnh án & Tạo lịch nhắc"}
+          </button>
+        </form>
+      </SpringModal>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   Product,
   ReminderItem,
   StaffMember,
+  StaffRole,
 } from "@/types/database";
 
 export interface GocopetSnapshot {
@@ -17,6 +18,7 @@ export interface GocopetSnapshot {
   rooms: BoardingRoom[];
   products: Product[];
   reminders: ReminderItem[];
+  currentUserRole: StaffRole;
 }
 
 function formatDateVi(iso?: string | null): string {
@@ -35,7 +37,8 @@ function normalizeTimeSlot(timeStr?: string | null): string {
  * Tải song song toàn bộ dữ liệu bằng Promise.all để tốc độ phản hồi nhanh nhất
  */
 export async function fetchAllGocopetData(
-  supabase: SupabaseClient
+  supabase: SupabaseClient,
+  userId?: string
 ): Promise<GocopetSnapshot> {
   const [
     staffRes,
@@ -51,16 +54,18 @@ export async function fetchAllGocopetData(
   ] = await Promise.all([
     supabase
       .from("staff")
-      .select("id, full_name, role, phone, avatar_color")
+      .select("id, user_id, full_name, role, phone, avatar_color")
       .eq("is_active", true)
       .order("created_at"),
     supabase
       .from("customers")
-      .select("id, full_name, phone, zalo_or_fb")
+      .select("id, full_name, phone, zalo_or_fb, address, debt_amount")
       .order("created_at", { ascending: false }),
     supabase
       .from("pets")
-      .select("id, customer_id, name, species, breed, weight_kg, allergies"),
+      .select(
+        "id, customer_id, name, species, breed, weight_kg, allergies, photo_url"
+      ),
     supabase.from("services").select("id, name, category, price"),
     supabase
       .from("appointments")
@@ -87,7 +92,7 @@ export async function fetchAllGocopetData(
     supabase
       .from("products")
       .select(
-        "id, sku, name, category, sell_price, stock_qty, low_stock_threshold, unit"
+        "id, sku, barcode, name, category, sell_price, stock_qty, low_stock_threshold, unit"
       )
       .eq("is_active", true)
       .order("name"),
@@ -99,13 +104,20 @@ export async function fetchAllGocopetData(
       .order("due_date"),
   ]);
 
-  const staff: StaffMember[] = (staffRes.data ?? []).map((s) => ({
+  const rawStaff = staffRes.data ?? [];
+  const staff: StaffMember[] = rawStaff.map((s) => ({
     id: s.id,
     fullName: s.full_name,
     role: s.role,
     phone: s.phone ?? "",
     avatarColor: s.avatar_color ?? "#0284c7",
   }));
+
+  const matchedStaff = userId
+    ? rawStaff.find((s) => s.user_id === userId)
+    : undefined;
+  const currentUserRole: StaffRole =
+    (matchedStaff?.role as StaffRole) ?? "admin";
 
   const staffMap = new Map(staff.map((s) => [s.id, s]));
   const serviceMap = new Map((servicesRes.data ?? []).map((s) => [s.id, s]));
@@ -119,6 +131,8 @@ export async function fetchAllGocopetData(
     fullName: c.full_name,
     phone: c.phone,
     zaloOrFb: c.zalo_or_fb ?? "Chưa cập nhật",
+    address: c.address ?? undefined,
+    debtAmount: Number(c.debt_amount ?? 0),
     totalVisits: 1,
     totalSpent: 0,
     pets: rawPets
@@ -132,6 +146,7 @@ export async function fetchAllGocopetData(
         weightKg: Number(p.weight_kg ?? 0),
         ageText: "Đang theo dõi",
         allergies: p.allergies ?? undefined,
+        photoUrl: p.photo_url ?? undefined,
         lastVisit: formatDateVi(new Date().toISOString()),
       })),
   }));
@@ -194,6 +209,7 @@ export async function fetchAllGocopetData(
       roomType: r.room_type,
       dailyRate: Number(r.daily_rate ?? 0),
       status: r.status === "maintenance" ? "cleaning" : r.status,
+      petId: stay?.pet_id,
       petName: pet?.name,
       ownerName: cus?.full_name,
       checkIn: stay ? formatDateVi(stay.check_in_at) : undefined,
@@ -205,6 +221,7 @@ export async function fetchAllGocopetData(
   const products: Product[] = (productsRes.data ?? []).map((p) => ({
     id: p.id,
     sku: p.sku ?? "",
+    barcode: p.barcode ?? undefined,
     name: p.name,
     category: p.category === "other" ? "accessory" : p.category,
     sellPrice: Number(p.sell_price ?? 0),
@@ -238,16 +255,121 @@ export async function fetchAllGocopetData(
     rooms,
     products,
     reminders,
+    currentUserRole,
   };
+}
+
+export async function createCustomerInDb(
+  supabase: SupabaseClient,
+  payload: { fullName: string; phone: string; zaloOrFb: string; address?: string }
+) {
+  const { data, error } = await supabase
+    .from("customers")
+    .insert({
+      full_name: payload.fullName.trim(),
+      phone: payload.phone.replace(/\s+/g, ""),
+      zalo_or_fb: payload.zaloOrFb.trim() || null,
+      address: payload.address?.trim() || null,
+    })
+    .select("id")
+    .single();
+  if (error) throw error;
+  return data.id as string;
+}
+
+export async function uploadPetPhotoToStorage(
+  supabase: SupabaseClient,
+  file: File
+): Promise<string> {
+  const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+  const path = `pets/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const { error } = await supabase.storage
+    .from("pet-media")
+    .upload(path, file, { upsert: true });
+  if (error) throw error;
+
+  const { data } = supabase.storage.from("pet-media").getPublicUrl(path);
+  return data.publicUrl;
+}
+
+export async function createPetInDb(
+  supabase: SupabaseClient,
+  payload: {
+    customerId: string;
+    name: string;
+    species: "dog" | "cat" | "other";
+    breed: string;
+    weightKg: number;
+    allergies?: string;
+    photoUrl?: string;
+  }
+) {
+  const { data, error } = await supabase
+    .from("pets")
+    .insert({
+      customer_id: payload.customerId,
+      name: payload.name.trim(),
+      species: payload.species,
+      breed: payload.breed.trim() || null,
+      weight_kg: payload.weightKg || null,
+      allergies: payload.allergies?.trim() || null,
+      photo_url: payload.photoUrl ?? null,
+    })
+    .select("id")
+    .single();
+  if (error) throw error;
+  return data.id as string;
+}
+
+export async function createMedicalRecordInDb(
+  supabase: SupabaseClient,
+  payload: {
+    customerId: string;
+    petId: string;
+    vetId?: string;
+    recordType: "exam" | "vaccine" | "deworm" | "spa_note";
+    diagnosis: string;
+    medicineOrVaccine: string;
+    nextDueDate?: string; // YYYY-MM-DD
+  }
+) {
+  const { error } = await supabase.from("medical_records").insert({
+    pet_id: payload.petId,
+    vet_id: payload.vetId || null,
+    record_type: payload.recordType,
+    diagnosis: payload.diagnosis.trim(),
+    vaccine_or_medicine: payload.medicineOrVaccine.trim(),
+    next_due_date: payload.nextDueDate || null,
+  });
+  if (error) throw error;
+
+  // Tự động sinh lịch Nhắc hẹn khách cũ khi có ngày tái khám / tái chủng
+  if (payload.nextDueDate) {
+    const reasonMap: Record<typeof payload.recordType, string> = {
+      vaccine: `Nhắc lịch tái chủng: ${payload.medicineOrVaccine || "Vaccine"}`,
+      deworm: `Đến kỳ tẩy giun / nhỏ ve rận nhắc lại`,
+      spa_note: `Đến kỳ cắt tỉa lông & tắm Spa định kỳ`,
+      exam: `Lịch tái khám theo hẹn bác sĩ (${payload.diagnosis})`,
+    };
+    await supabase.from("reminders").insert({
+      customer_id: payload.customerId,
+      pet_id: payload.petId,
+      reason: reasonMap[payload.recordType],
+      due_date: payload.nextDueDate,
+      promo_code: payload.recordType === "vaccine" ? "VACCINE10" : "GOCOPET15",
+      discount_percent: payload.recordType === "vaccine" ? 10 : 15,
+      status: "due",
+    });
+  }
 }
 
 export async function createAppointmentInDb(
   supabase: SupabaseClient,
   item: Appointment
 ) {
-  const cleanPhone = item.phone.replace(/\s+/g, "") || `09${Date.now().toString().slice(-8)}`;
+  const cleanPhone =
+    item.phone.replace(/\s+/g, "") || `09${Date.now().toString().slice(-8)}`;
 
-  // 1. Tìm hoặc tạo khách hàng theo SĐT
   const { data: existingCus } = await supabase
     .from("customers")
     .select("id")
@@ -265,7 +387,6 @@ export async function createAppointmentInDb(
     customerId = newCus.id;
   }
 
-  // 2. Tìm hoặc tạo thú cưng
   const { data: existingPet } = await supabase
     .from("pets")
     .select("id")
@@ -288,7 +409,6 @@ export async function createAppointmentInDb(
     petId = newPet.id;
   }
 
-  // 3. Khớp dịch vụ theo tên gần đúng
   const { data: svc } = await supabase
     .from("services")
     .select("id")
@@ -309,11 +429,48 @@ export async function createAppointmentInDb(
   if (apptError) throw apptError;
 }
 
+export async function checkInBoardingRoomInDb(
+  supabase: SupabaseClient,
+  payload: {
+    roomId: string;
+    customerId: string;
+    petId: string;
+    expectedCheckOutDate: string; // YYYY-MM-DD
+    feedingNotes: string;
+  }
+) {
+  const { error: stayErr } = await supabase.from("boarding_stays").insert({
+    room_id: payload.roomId,
+    customer_id: payload.customerId,
+    pet_id: payload.petId,
+    check_in_at: new Date().toISOString(),
+    expected_check_out_at: new Date(
+      `${payload.expectedCheckOutDate}T18:00:00`
+    ).toISOString(),
+    feeding_notes: payload.feedingNotes.trim() || null,
+    status: "active",
+  });
+  if (stayErr) throw stayErr;
+
+  const { error: roomErr } = await supabase
+    .from("boarding_rooms")
+    .update({ status: "occupied" })
+    .eq("id", payload.roomId);
+  if (roomErr) throw roomErr;
+}
+
 export async function updateBoardingRoomStatusInDb(
   supabase: SupabaseClient,
   roomId: string,
   nextStatus: "available" | "occupied" | "cleaning"
 ) {
+  if (nextStatus === "cleaning") {
+    await supabase
+      .from("boarding_stays")
+      .update({ status: "completed", actual_check_out_at: new Date().toISOString() })
+      .eq("room_id", roomId)
+      .eq("status", "active");
+  }
   const { error } = await supabase
     .from("boarding_rooms")
     .update({ status: nextStatus })

@@ -5,14 +5,16 @@ import {
   BarChart3,
   BellRing,
   CalendarClock,
-  Database,
   Home,
   LayoutDashboard,
   LogOut,
   Menu,
+  Moon,
   PawPrint,
   RefreshCw,
+  ShieldCheck,
   ShoppingBag,
+  Sun,
   Users,
   X,
 } from "lucide-react";
@@ -33,15 +35,27 @@ import {
   Product,
   ReminderItem,
   StaffMember,
+  StaffRole,
 } from "@/types/database";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import {
+  checkInBoardingRoomInDb,
   checkoutPosInDb,
   createAppointmentInDb,
+  createCustomerInDb,
+  createMedicalRecordInDb,
+  createPetInDb,
   fetchAllGocopetData,
   updateBoardingRoomStatusInDb,
   updateReminderStatusInDb,
+  uploadPetPhotoToStorage,
 } from "@/lib/gocopetService";
+import {
+  DashboardSkeleton,
+  PageTransition,
+  ToastContainer,
+  ToastMessage,
+} from "@/components/ui/MotionPrimitives";
 import LoginScreen from "@/components/LoginScreen";
 import DashboardView from "@/components/modules/DashboardView";
 import AppointmentsView from "@/components/modules/AppointmentsView";
@@ -51,24 +65,29 @@ import PosInventoryView from "@/components/modules/PosInventoryView";
 import RemindersView from "@/components/modules/RemindersView";
 import ReportsView from "@/components/modules/ReportsView";
 
-const NAV_ITEMS = [
-  { id: "dashboard", label: "Tổng quan", icon: LayoutDashboard },
-  { id: "appointments", label: "Lịch hẹn", icon: CalendarClock },
-  { id: "customers", label: "Khách & Thú cưng", icon: Users },
-  { id: "boarding", label: "Lưu chuồng", icon: Home },
-  { id: "pos", label: "Bán hàng & Kho", icon: ShoppingBag },
-  { id: "reminders", label: "Nhắc hẹn", icon: BellRing },
-  { id: "reports", label: "Báo cáo & Ads", icon: BarChart3 },
+const ALL_NAV_ITEMS = [
+  { id: "dashboard", label: "Tổng quan", short: "Tổng quan", icon: LayoutDashboard, adminOnly: false },
+  { id: "appointments", label: "Lịch hẹn", short: "Lịch hẹn", icon: CalendarClock, adminOnly: false },
+  { id: "customers", label: "Khách & Thú cưng", short: "Khách", icon: Users, adminOnly: false },
+  { id: "boarding", label: "Lưu chuồng", short: "Chuồng", icon: Home, adminOnly: false },
+  { id: "pos", label: "Bán hàng & Kho", short: "POS", icon: ShoppingBag, adminOnly: false },
+  { id: "reminders", label: "Nhắc hẹn", short: "Nhắc hẹn", icon: BellRing, adminOnly: false },
+  { id: "reports", label: "Báo cáo & Ads", short: "Báo cáo", icon: BarChart3, adminOnly: true },
 ];
 
 export default function AppShell() {
   const [activeTab, setActiveTab] = useState("dashboard");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
 
   const [authChecking, setAuthChecking] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(false);
+  const [userId, setUserId] = useState<string | undefined>(undefined);
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [userRole, setUserRole] = useState<StaffRole>("admin");
   const [demoMode, setDemoMode] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const [staff, setStaff] = useState<StaffMember[]>(INITIAL_STAFF);
   const [appointments, setAppointments] =
@@ -84,25 +103,61 @@ export default function AppShell() {
   const supabaseReady = isSupabaseConfigured();
   const isLiveSupabase = Boolean(supabaseReady && userEmail && !demoMode);
 
-  const syncFromSupabase = useCallback(async () => {
-    const supabase = createClient();
-    if (!supabase) return;
-    setSyncing(true);
-    try {
-      const snap = await fetchAllGocopetData(supabase);
-      if (snap.staff.length > 0) setStaff(snap.staff);
-      setAppointments(snap.appointments);
-      setCustomers(snap.customers);
-      setMedicalRecords(snap.medicalRecords);
-      if (snap.rooms.length > 0) setRooms(snap.rooms);
-      if (snap.products.length > 0) setProducts(snap.products);
-      setReminders(snap.reminders);
-    } catch (err) {
-      console.error("Lỗi đồng bộ Supabase:", err);
-    } finally {
-      setSyncing(false);
+  const pushToast = useCallback(
+    (text: string, type: ToastMessage["type"] = "success") => {
+      const id = `toast-${Date.now()}-${Math.random()}`;
+      setToasts((prev) => [...prev, { id, text, type }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3600);
+    },
+    []
+  );
+
+  // Khởi tạo Dark Mode từ localStorage
+  useEffect(() => {
+    const saved = localStorage.getItem("gocopet-theme");
+    if (saved === "dark") {
+      setDarkMode(true);
+      document.documentElement.classList.add("dark");
     }
   }, []);
+
+  const toggleDarkMode = () => {
+    setDarkMode((prev) => {
+      const next = !prev;
+      document.documentElement.classList.toggle("dark", next);
+      localStorage.setItem("gocopet-theme", next ? "dark" : "light");
+      return next;
+    });
+  };
+
+  const syncFromSupabase = useCallback(
+    async (showSkeleton = false) => {
+      const supabase = createClient();
+      if (!supabase) return;
+      setSyncing(true);
+      if (showSkeleton) setInitialLoading(true);
+      try {
+        const snap = await fetchAllGocopetData(supabase, userId);
+        if (snap.staff.length > 0) setStaff(snap.staff);
+        setAppointments(snap.appointments);
+        setCustomers(snap.customers);
+        setMedicalRecords(snap.medicalRecords);
+        if (snap.rooms.length > 0) setRooms(snap.rooms);
+        if (snap.products.length > 0) setProducts(snap.products);
+        setReminders(snap.reminders);
+        setUserRole(snap.currentUserRole);
+      } catch (err) {
+        console.error("Lỗi đồng bộ Supabase:", err);
+        pushToast("Không thể đồng bộ dữ liệu từ Supabase.", "error");
+      } finally {
+        setSyncing(false);
+        setInitialLoading(false);
+      }
+    },
+    [userId, pushToast]
+  );
 
   // Kiểm tra phiên đăng nhập Supabase Auth
   useEffect(() => {
@@ -116,6 +171,7 @@ export default function AppShell() {
     supabase.auth.getUser().then(({ data }) => {
       if (data.user?.email) {
         setUserEmail(data.user.email);
+        setUserId(data.user.id);
       }
       setAuthChecking(false);
     });
@@ -123,6 +179,7 @@ export default function AppShell() {
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, session) => {
         setUserEmail(session?.user?.email ?? null);
+        setUserId(session?.user?.id);
       }
     );
 
@@ -134,7 +191,7 @@ export default function AppShell() {
   // Tải dữ liệu thật + bật Realtime khi đã đăng nhập Supabase
   useEffect(() => {
     if (!isLiveSupabase) return;
-    syncFromSupabase();
+    syncFromSupabase(true);
 
     const supabase = createClient();
     if (!supabase) return;
@@ -144,12 +201,12 @@ export default function AppShell() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "appointments" },
-        () => syncFromSupabase()
+        () => syncFromSupabase(false)
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "boarding_rooms" },
-        () => syncFromSupabase()
+        () => syncFromSupabase(false)
       )
       .subscribe();
 
@@ -160,65 +217,243 @@ export default function AppShell() {
 
   const handleLogout = async () => {
     const supabase = createClient();
-    if (supabase) {
-      await supabase.auth.signOut();
-    }
+    if (supabase) await supabase.auth.signOut();
     setUserEmail(null);
+    setUserId(undefined);
     setDemoMode(false);
   };
 
-  // Optimistic UI + ghi Supabase cho Đặt lịch hẹn
+  // 1. Đặt lịch hẹn
   const handleAddAppointment = async (item: Appointment) => {
     setAppointments((prev) => [...prev, item]);
+    pushToast(`Đã xếp lịch cho bé ${item.petName} lúc ${item.timeSlot}`);
     if (!isLiveSupabase) return;
     const supabase = createClient();
     if (!supabase) return;
     try {
       await createAppointmentInDb(supabase, item);
-      await syncFromSupabase();
-    } catch (err) {
-      console.error("Không thể lưu lịch hẹn:", err);
+      await syncFromSupabase(false);
+    } catch {
+      pushToast("Lỗi lưu lịch hẹn lên Supabase.", "error");
     }
   };
 
-  // Optimistic UI + ghi Supabase cho Lưu chuồng
+  // 2. Thêm khách hàng mới
+  const handleCreateCustomer = async (payload: {
+    fullName: string;
+    phone: string;
+    zaloOrFb: string;
+    address: string;
+  }) => {
+    if (!isLiveSupabase) {
+      setCustomers((prev) => [
+        {
+          id: `cus-${Date.now()}`,
+          fullName: payload.fullName,
+          phone: payload.phone,
+          zaloOrFb: payload.zaloOrFb || "Chưa cập nhật",
+          address: payload.address,
+          totalVisits: 1,
+          totalSpent: 0,
+          pets: [],
+        },
+        ...prev,
+      ]);
+      pushToast(`Đã thêm khách hàng ${payload.fullName}`);
+      return;
+    }
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await createCustomerInDb(supabase, payload);
+      await syncFromSupabase(false);
+      pushToast(`Đã lưu khách hàng ${payload.fullName} vào Supabase`);
+    } catch {
+      pushToast("Không thể lưu khách hàng (kiểm tra trùng SĐT).", "error");
+    }
+  };
+
+  // 3. Thêm thú cưng + Upload ảnh Supabase Storage
+  const handleCreatePet = async (payload: {
+    customerId: string;
+    name: string;
+    species: "dog" | "cat" | "other";
+    breed: string;
+    weightKg: number;
+    allergies: string;
+    photoFile?: File | null;
+  }) => {
+    if (!isLiveSupabase) {
+      const localUrl = payload.photoFile
+        ? URL.createObjectURL(payload.photoFile)
+        : undefined;
+      setCustomers((prev) =>
+        prev.map((c) =>
+          c.id === payload.customerId
+            ? {
+                ...c,
+                pets: [
+                  ...c.pets,
+                  {
+                    id: `pet-${Date.now()}`,
+                    customerId: c.id,
+                    name: payload.name,
+                    species: payload.species,
+                    breed: payload.breed || "Chưa rõ giống",
+                    weightKg: payload.weightKg,
+                    ageText: "Mới thêm",
+                    allergies: payload.allergies || undefined,
+                    photoUrl: localUrl,
+                    lastVisit: new Date().toLocaleDateString("vi-VN"),
+                  },
+                ],
+              }
+            : c
+        )
+      );
+      pushToast(`Đã thêm hồ sơ bé ${payload.name}`);
+      return;
+    }
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      let photoUrl: string | undefined;
+      if (payload.photoFile) {
+        photoUrl = await uploadPetPhotoToStorage(supabase, payload.photoFile);
+      }
+      await createPetInDb(supabase, {
+        customerId: payload.customerId,
+        name: payload.name,
+        species: payload.species,
+        breed: payload.breed,
+        weightKg: payload.weightKg,
+        allergies: payload.allergies,
+        photoUrl,
+      });
+      await syncFromSupabase(false);
+      pushToast(`Đã lưu bé ${payload.name} & đồng bộ ảnh thành công`);
+    } catch {
+      pushToast("Lỗi khi lưu thú cưng hoặc tải ảnh.", "error");
+    }
+  };
+
+  // 4. Ghi Bệnh án + Tự sinh lịch Nhắc hẹn
+  const handleCreateMedicalRecord = async (payload: {
+    customerId: string;
+    petId: string;
+    vetId: string;
+    recordType: "exam" | "vaccine" | "deworm" | "spa_note";
+    diagnosis: string;
+    medicineOrVaccine: string;
+    nextDueDate: string;
+  }) => {
+    if (!isLiveSupabase) {
+      const cus = customers.find((c) => c.id === payload.customerId);
+      const pet = cus?.pets.find((p) => p.id === payload.petId);
+      const vet = staff.find((s) => s.id === payload.vetId);
+      setMedicalRecords((prev) => [
+        {
+          id: `mr-${Date.now()}`,
+          petId: payload.petId,
+          petName: pet?.name ?? "Bé",
+          ownerName: cus?.fullName ?? "",
+          visitDate: new Date().toLocaleDateString("vi-VN"),
+          type: payload.recordType,
+          vetName: vet?.fullName ?? "Bác sĩ",
+          diagnosis: payload.diagnosis,
+          medicineOrVaccine: payload.medicineOrVaccine,
+          nextDueDate: payload.nextDueDate || undefined,
+        },
+        ...prev,
+      ]);
+      pushToast(
+        payload.nextDueDate
+          ? "Đã lưu bệnh án & tự động tạo lịch nhắc hẹn!"
+          : "Đã lưu bệnh án mới"
+      );
+      return;
+    }
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await createMedicalRecordInDb(supabase, payload);
+      await syncFromSupabase(false);
+      pushToast(
+        payload.nextDueDate
+          ? "Đã lưu bệnh án & tự động tạo lịch Nhắc hẹn trên Supabase!"
+          : "Đã lưu bệnh án vào Supabase"
+      );
+    } catch {
+      pushToast("Không thể lưu bệnh án.", "error");
+    }
+  };
+
+  // 5. Check-in & Đổi trạng thái Lưu chuồng
+  const handleCheckInRoom = async (payload: {
+    roomId: string;
+    customerId: string;
+    petId: string;
+    expectedCheckOutDate: string;
+    feedingNotes: string;
+  }) => {
+    const cus = customers.find((c) => c.id === payload.customerId);
+    const pet = cus?.pets.find((p) => p.id === payload.petId);
+    setRooms((prev) =>
+      prev.map((r) =>
+        r.id === payload.roomId
+          ? {
+              ...r,
+              status: "occupied",
+              petId: payload.petId,
+              petName: pet?.name ?? "Thú cưng",
+              ownerName: cus?.fullName ?? "",
+              checkIn: new Date().toLocaleDateString("vi-VN"),
+              checkOut: new Date(payload.expectedCheckOutDate).toLocaleDateString(
+                "vi-VN"
+              ),
+              feedingNotes: payload.feedingNotes,
+            }
+          : r
+      )
+    );
+    pushToast(`Đã check-in bé ${pet?.name ?? ""} vào phòng`);
+
+    if (!isLiveSupabase) return;
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await checkInBoardingRoomInDb(supabase, payload);
+      await syncFromSupabase(false);
+    } catch {
+      pushToast("Lỗi lưu check-in chuồng.", "error");
+    }
+  };
+
   const handleToggleRoomStatus = async (roomId: string) => {
     const target = rooms.find((r) => r.id === roomId);
     if (!target) return;
     const nextStatus: BoardingRoom["status"] =
-      target.status === "occupied"
-        ? "cleaning"
-        : target.status === "cleaning"
-        ? "available"
-        : "occupied";
+      target.status === "occupied" ? "cleaning" : "available";
 
     setRooms((prev) =>
-      prev.map((room) => {
-        if (room.id !== roomId) return room;
-        if (nextStatus === "cleaning") {
-          return {
-            ...room,
-            status: "cleaning",
-            petName: undefined,
-            ownerName: undefined,
-            checkIn: undefined,
-            checkOut: undefined,
-            feedingNotes: undefined,
-          };
-        }
-        if (nextStatus === "available") {
-          return { ...room, status: "available" };
-        }
-        return {
-          ...room,
-          status: "occupied",
-          petName: "Bé mới check-in",
-          ownerName: "Khách nội bộ",
-          checkIn: "Hôm nay",
-          checkOut: "Ngày mai",
-          feedingNotes: "Ăn 2 bữa/ngày",
-        };
-      })
+      prev.map((room) =>
+        room.id === roomId
+          ? {
+              ...room,
+              status: nextStatus,
+              petName: undefined,
+              ownerName: undefined,
+              checkIn: undefined,
+              checkOut: undefined,
+              feedingNotes: undefined,
+            }
+          : room
+      )
+    );
+    pushToast(
+      nextStatus === "cleaning"
+        ? `Phòng ${target.roomCode} đã Check-out → chuyển sang khử khuẩn`
+        : `Phòng ${target.roomCode} đã sẵn sàng đón bé`
     );
 
     if (!isLiveSupabase) return;
@@ -226,12 +461,12 @@ export default function AppShell() {
     if (!supabase) return;
     try {
       await updateBoardingRoomStatusInDb(supabase, roomId, nextStatus);
-    } catch (err) {
-      console.error("Không thể cập nhật trạng thái chuồng:", err);
+    } catch {
+      pushToast("Lỗi cập nhật trạng thái chuồng.", "error");
     }
   };
 
-  // Optimistic UI + ghi Supabase cho POS & Trừ tồn kho
+  // 6. POS Thanh toán & Trừ tồn kho
   const handleCheckout = async (
     cart: Record<string, number>,
     discountPercent: number
@@ -242,18 +477,19 @@ export default function AppShell() {
         cart[p.id] ? { ...p, stockQty: Math.max(0, p.stockQty - cart[p.id]) } : p
       )
     );
+    pushToast("Thanh toán thành công & đã tự động trừ tồn kho!");
 
     if (!isLiveSupabase) return;
     const supabase = createClient();
     if (!supabase) return;
     try {
       await checkoutPosInDb(supabase, cart, snapshotProducts, discountPercent);
-    } catch (err) {
-      console.error("Không thể lưu hóa đơn POS:", err);
+    } catch {
+      pushToast("Lỗi lưu hóa đơn POS.", "error");
     }
   };
 
-  // Optimistic UI + ghi Supabase cho Nhắc hẹn
+  // 7. Nhắc hẹn khách cũ
   const handleUpdateReminderStatus = async (
     id: string,
     status: ReminderItem["status"]
@@ -261,20 +497,27 @@ export default function AppShell() {
     setReminders((prev) =>
       prev.map((r) => (r.id === id ? { ...r, status } : r))
     );
+    pushToast(
+      status === "sent"
+        ? "Đã copy tin nhắn Zalo & đánh dấu Đã gửi!"
+        : "Đã xác nhận khách đặt lịch quay lại ✓"
+    );
     if (!isLiveSupabase) return;
     const supabase = createClient();
     if (!supabase) return;
     try {
       await updateReminderStatusInDb(supabase, id, status);
-    } catch (err) {
-      console.error("Không thể cập nhật nhắc hẹn:", err);
+    } catch {
+      pushToast("Lỗi cập nhật nhắc hẹn.", "error");
     }
   };
 
   if (authChecking) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-medium text-slate-500">
-        Đang kiểm tra phiên đăng nhập Gocopet...
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6 dark:bg-slate-950">
+        <div className="w-full max-w-4xl">
+          <DashboardSkeleton />
+        </div>
       </div>
     );
   }
@@ -282,39 +525,48 @@ export default function AppShell() {
   if (supabaseReady && !userEmail && !demoMode) {
     return (
       <LoginScreen
-        onLoginSuccess={() => {
-          setDemoMode(false);
-        }}
+        onLoginSuccess={() => setDemoMode(false)}
         onEnterDemo={() => setDemoMode(true)}
       />
     );
   }
 
+  const navItems = ALL_NAV_ITEMS.filter(
+    (item) => !item.adminOnly || userRole === "admin"
+  );
+  const mobileQuickTabs = navItems.slice(0, 4);
   const dueCount = reminders.filter((r) => r.status === "due").length;
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
+    <div className="flex min-h-screen bg-slate-100/70 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <ToastContainer
+        toasts={toasts}
+        onDismiss={(id) =>
+          setToasts((prev) => prev.filter((item) => item.id !== id))
+        }
+      />
+
       {/* Mobile Sidebar Overlay */}
       {mobileMenuOpen && (
         <div
           onClick={() => setMobileMenuOpen(false)}
-          className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden"
+          className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-xs lg:hidden"
         />
       )}
 
-      {/* Sidebar */}
+      {/* Sidebar Desktop & Drawer Mobile */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-slate-200/80 bg-white/95 backdrop-blur-md transition-transform duration-200 lg:static lg:translate-x-0 dark:border-slate-800 dark:bg-slate-900/95 ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex h-16 items-center justify-between border-b border-slate-100 px-5">
+        <div className="flex h-16 items-center justify-between border-b border-slate-100 px-5 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-sm">
               <PawPrint className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-base font-extrabold tracking-tight text-slate-900">
+              <h1 className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
                 GOCOPET
               </h1>
               <p className="text-[11px] font-medium text-slate-400">
@@ -324,14 +576,14 @@ export default function AppShell() {
           </div>
           <button
             onClick={() => setMobileMenuOpen(false)}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 lg:hidden"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <nav className="flex-1 space-y-1 p-3">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -341,10 +593,10 @@ export default function AppShell() {
                   setActiveTab(item.id);
                   setMobileMenuOpen(false);
                 }}
-                className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
+                className={`btn-press flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
                   active
-                    ? "bg-blue-50 text-blue-700"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                    ? "bg-blue-50 text-blue-700 shadow-2xs dark:bg-blue-950/70 dark:text-blue-300"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
                 }`}
               >
                 <span className="flex items-center gap-3">
@@ -361,24 +613,42 @@ export default function AppShell() {
           })}
         </nav>
 
-        <div className="space-y-2 border-t border-slate-100 p-4">
+        <div className="space-y-2 border-t border-slate-100 p-4 dark:border-slate-800">
+          <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs dark:bg-slate-800/70">
+            <span className="flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300">
+              <ShieldCheck className="h-4 w-4 text-blue-500" />
+              Vai trò:
+            </span>
+            <span className="rounded-md bg-blue-100 px-2 py-0.5 text-[11px] font-bold uppercase text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+              {userRole}
+            </span>
+          </div>
+
           <div
             className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium ${
               isLiveSupabase
-                ? "bg-emerald-50 text-emerald-700"
-                : "bg-amber-50 text-amber-800"
+                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                : "bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
             }`}
           >
-            <Database className="h-4 w-4 shrink-0" />
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              {isLiveSupabase && (
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              )}
+              <span
+                className={`relative inline-flex h-2.5 w-2.5 rounded-full ${
+                  isLiveSupabase ? "bg-emerald-500" : "bg-amber-500"
+                }`}
+              />
+            </span>
             <span>
-              {isLiveSupabase
-                ? "Supabase Live + Realtime"
-                : "Chế độ Demo (Chưa đăng nhập)"}
+              {isLiveSupabase ? "Realtime Live" : "Chế độ Demo"}
             </span>
           </div>
+
           <button
             onClick={handleLogout}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+            className="btn-press flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             <LogOut className="h-3.5 w-3.5" />
             {isLiveSupabase ? "Đăng xuất" : "Về màn hình đăng nhập"}
@@ -388,81 +658,144 @@ export default function AppShell() {
 
       {/* Main content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white/90 px-4 backdrop-blur-sm lg:px-8">
+        <header className="glass-surface sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200/80 px-4 lg:px-8 dark:border-slate-800">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileMenuOpen(true)}
-              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+              className="btn-press rounded-xl p-2 text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="text-sm font-semibold text-slate-700">
-              {NAV_ITEMS.find((n) => n.id === activeTab)?.label}
+            <span className="text-sm font-bold text-slate-800 dark:text-slate-100">
+              {navItems.find((n) => n.id === activeTab)?.label}
             </span>
           </div>
-          <div className="flex items-center gap-3">
+
+          <div className="flex items-center gap-2 sm:gap-3">
             {isLiveSupabase && (
               <button
-                onClick={syncFromSupabase}
+                onClick={() => syncFromSupabase(false)}
                 disabled={syncing}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                className="btn-press inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white/80 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
                 />
-                Đồng bộ
+                <span className="hidden sm:inline">Đồng bộ</span>
               </button>
             )}
-            <span className="hidden rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 sm:inline-block">
+
+            <button
+              onClick={toggleDarkMode}
+              title={darkMode ? "Chuyển chế độ Sáng" : "Chuyển chế độ Tối"}
+              className="btn-press rounded-xl border border-slate-200 bg-white/80 p-2 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-amber-300 dark:hover:bg-slate-700"
+            >
+              {darkMode ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </button>
+
+            <span className="hidden rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 sm:inline-block dark:bg-slate-800 dark:text-slate-300">
               {userEmail ?? "Demo • Gocopet"}
             </span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-blue-600 text-xs font-bold text-white shadow-xs">
               {(userEmail ?? "AD").slice(0, 2).toUpperCase()}
             </div>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 lg:p-8">
-          {activeTab === "dashboard" && (
-            <DashboardView
-              appointments={appointments}
-              rooms={rooms}
-              products={products}
-              reminders={reminders}
-              onNavigate={setActiveTab}
-            />
+        <main className="mx-auto w-full max-w-7xl flex-1 p-4 pb-24 lg:p-8 lg:pb-8">
+          {initialLoading ? (
+            <DashboardSkeleton />
+          ) : (
+            <PageTransition tabKey={activeTab}>
+              {activeTab === "dashboard" && (
+                <DashboardView
+                  appointments={appointments}
+                  rooms={rooms}
+                  products={products}
+                  reminders={reminders}
+                  onNavigate={setActiveTab}
+                />
+              )}
+              {activeTab === "appointments" && (
+                <AppointmentsView
+                  staff={staff}
+                  appointments={appointments}
+                  onAddAppointment={handleAddAppointment}
+                />
+              )}
+              {activeTab === "customers" && (
+                <CustomersPetsView
+                  customers={customers}
+                  medicalRecords={medicalRecords}
+                  staff={staff}
+                  onCreateCustomer={handleCreateCustomer}
+                  onCreatePet={handleCreatePet}
+                  onCreateMedicalRecord={handleCreateMedicalRecord}
+                />
+              )}
+              {activeTab === "boarding" && (
+                <BoardingView
+                  rooms={rooms}
+                  customers={customers}
+                  onToggleRoomStatus={handleToggleRoomStatus}
+                  onCheckInRoom={handleCheckInRoom}
+                />
+              )}
+              {activeTab === "pos" && (
+                <PosInventoryView
+                  products={products}
+                  onCheckout={handleCheckout}
+                />
+              )}
+              {activeTab === "reminders" && (
+                <RemindersView
+                  reminders={reminders}
+                  onUpdateStatus={handleUpdateReminderStatus}
+                />
+              )}
+              {activeTab === "reports" && userRole === "admin" && (
+                <ReportsView />
+              )}
+            </PageTransition>
           )}
-          {activeTab === "appointments" && (
-            <AppointmentsView
-              staff={staff}
-              appointments={appointments}
-              onAddAppointment={handleAddAppointment}
-            />
-          )}
-          {activeTab === "customers" && (
-            <CustomersPetsView
-              customers={customers}
-              medicalRecords={medicalRecords}
-            />
-          )}
-          {activeTab === "boarding" && (
-            <BoardingView
-              rooms={rooms}
-              onToggleRoomStatus={handleToggleRoomStatus}
-            />
-          )}
-          {activeTab === "pos" && (
-            <PosInventoryView products={products} onCheckout={handleCheckout} />
-          )}
-          {activeTab === "reminders" && (
-            <RemindersView
-              reminders={reminders}
-              onUpdateStatus={handleUpdateReminderStatus}
-            />
-          )}
-          {activeTab === "reports" && <ReportsView />}
         </main>
       </div>
+
+      {/* Bottom Navigation Bar riêng cho Điện thoại */}
+      <nav className="glass-surface pb-safe fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-slate-200/80 px-2 pt-2 lg:hidden dark:border-slate-800">
+        {mobileQuickTabs.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => setActiveTab(item.id)}
+              className={`btn-press flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[11px] font-semibold ${
+                active
+                  ? "text-blue-600 dark:text-blue-400"
+                  : "text-slate-500 dark:text-slate-400"
+              }`}
+            >
+              <Icon className="h-5 w-5" />
+              <span>{item.short}</span>
+            </button>
+          );
+        })}
+        <button
+          onClick={() => setMobileMenuOpen(true)}
+          className="btn-press relative flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400"
+        >
+          <Menu className="h-5 w-5" />
+          <span>Thêm</span>
+          {dueCount > 0 && (
+            <span className="absolute right-2 top-1 h-2 w-2 rounded-full bg-amber-500" />
+          )}
+        </button>
+      </nav>
     </div>
   );
 }
