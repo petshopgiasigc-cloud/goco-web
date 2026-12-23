@@ -1,0 +1,138 @@
+"use client";
+
+import { useState } from "react";
+import { BellRing, Check, Copy, Sparkles } from "lucide-react";
+import { ReminderItem } from "@/types/database";
+
+interface RemindersViewProps {
+  reminders: ReminderItem[];
+  onUpdateStatus: (id: string, status: ReminderItem["status"]) => void;
+}
+
+export default function RemindersView({
+  reminders,
+  onUpdateStatus,
+}: RemindersViewProps) {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const buildZaloMessage = (item: ReminderItem) =>
+    `Chào anh/chị ${item.customerName} ạ 🐾 Gocopet xin nhắc nhẹ bé ${item.petName} sắp ${item.reason.toLowerCase()} (dự kiến ${item.dueDate}). Gocopet gửi tặng riêng mã ${item.promoCode} giảm ${item.discountPercent}% khi đặt lịch trong tuần này ạ. Anh/chị nhắn khung giờ tiện ghé để shop giữ chỗ cho bé nhé!`;
+
+  const handleCopy = async (item: ReminderItem) => {
+    const text = buildZaloMessage(item);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Fallback nếu trình duyệt chặn clipboard
+    }
+    setCopiedId(item.id);
+    if (item.status === "due") {
+      onUpdateStatus(item.id, "sent");
+    }
+    setTimeout(() => setCopiedId(null), 2500);
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">
+            Nhắc hẹn tự động & Gửi mã kéo khách cũ
+          </h2>
+          <p className="text-sm text-slate-500">
+            Hệ thống tự lọc danh sách bé đến kỳ tiêm phòng, tẩy giun hoặc cắt
+            tỉa lông. Bấm 1 chạm để copy mẫu tin nhắn Zalo/FB kèm mã giảm giá.
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 self-start rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800">
+          <BellRing className="h-4 w-4" />
+          {reminders.filter((r) => r.status === "due").length} khách cần nhắn
+          hôm nay
+        </span>
+      </div>
+
+      <div className="space-y-4">
+        {reminders.map((item) => {
+          const isCopied = copiedId === item.id;
+          return (
+            <div
+              key={item.id}
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+            >
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-base font-bold text-slate-900">
+                      {item.customerName} — Bé {item.petName}
+                    </h3>
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+                      {item.phone}
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        item.status === "due"
+                          ? "bg-amber-100 text-amber-700"
+                          : item.status === "sent"
+                          ? "bg-blue-100 text-blue-700"
+                          : "bg-emerald-100 text-emerald-700"
+                      }`}
+                    >
+                      {item.status === "due"
+                        ? "Đến kỳ"
+                        : item.status === "sent"
+                        ? "Đã gửi mã"
+                        : "Đã đặt lịch quay lại"}
+                    </span>
+                  </div>
+                  <p className="text-sm text-slate-600">
+                    {item.reason} • Đã{" "}
+                    <strong>{item.daysSinceLast} ngày</strong> từ lần gần nhất
+                  </p>
+                  <div className="inline-flex items-center gap-1.5 rounded-lg bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-700">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Mã ưu đãi: {item.promoCode} (-{item.discountPercent}%)
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => handleCopy(item)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
+                  >
+                    {isCopied ? (
+                      <>
+                        <Check className="h-4 w-4" />
+                        Đã copy tin nhắn Zalo!
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-4 w-4" />
+                        Copy tin nhắn & Đánh dấu đã gửi
+                      </>
+                    )}
+                  </button>
+                  {item.status !== "booked" && (
+                    <button
+                      onClick={() => onUpdateStatus(item.id, "booked")}
+                      className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                    >
+                      Khách đã đặt lịch ✓
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Preview nội dung tin nhắn */}
+              <div className="mt-4 rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
+                <span className="font-semibold text-slate-700">
+                  Mẫu tin nhắn Zalo/FB:{" "}
+                </span>
+                {buildZaloMessage(item)}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
