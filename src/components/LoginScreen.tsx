@@ -190,7 +190,7 @@ export default function LoginScreen({
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="tamfa0x@gmail.com hoặc 09xx..."
+                  placeholder="Nhập email hoặc số điện thoại..."
                   className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-base focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>
@@ -249,7 +249,7 @@ export default function LoginScreen({
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="tamfa0x@gmail.com hoặc 09xx..."
+                  placeholder="Nhập email hoặc số điện thoại..."
                   className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-base focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>
