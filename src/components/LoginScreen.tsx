@@ -70,6 +70,10 @@ export default function LoginScreen({
       return;
     }
 
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    window.scrollTo(0, 0);
     setLoading(false);
     onLoginSuccess();
   };
@@ -187,7 +191,7 @@ export default function LoginScreen({
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="tamfa0x@gmail.com hoặc 09xx..."
-                  className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-base focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>
             </div>
@@ -217,7 +221,7 @@ export default function LoginScreen({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-base focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>
             </div>
@@ -246,7 +250,7 @@ export default function LoginScreen({
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="tamfa0x@gmail.com hoặc 09xx..."
-                  className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-base focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>
             </div>

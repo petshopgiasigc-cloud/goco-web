@@ -131,6 +131,7 @@ const ALL_NAV_ITEMS = [
 export default function AppShell() {
   const [activeTab, setActiveTab] = useState("dashboard");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
 
   const [authChecking, setAuthChecking] = useState(true);
@@ -179,6 +180,19 @@ export default function AppShell() {
     },
     []
   );
+
+  // Chặn cử chỉ pinch-to-zoom trên iOS Safari & reset scroll khi đổi trang
+  useEffect(() => {
+    const preventZoom = (e: Event) => e.preventDefault();
+    document.addEventListener("gesturestart", preventZoom, { passive: false });
+    document.addEventListener("gesturechange", preventZoom, { passive: false });
+    document.addEventListener("gestureend", preventZoom, { passive: false });
+    return () => {
+      document.removeEventListener("gesturestart", preventZoom);
+      document.removeEventListener("gesturechange", preventZoom);
+      document.removeEventListener("gestureend", preventZoom);
+    };
+  }, []);
 
   // Khởi tạo Dark Mode từ localStorage
   useEffect(() => {
@@ -1340,8 +1354,13 @@ export default function AppShell() {
   const activeNav = navItems.find((n) => n.id === activeTab);
   const ActiveNavIcon = activeNav?.icon ?? LayoutDashboard;
 
+  const currentStaffProfile = staff.find(
+    (s) =>
+      userEmail && s.email?.toLowerCase() === userEmail.trim().toLowerCase()
+  );
+
   return (
-    <div className="flex min-h-screen bg-slate-100/70 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="flex min-h-screen w-full max-w-[100vw] overflow-x-hidden bg-slate-100/70 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <ToastContainer
         toasts={toasts}
         onDismiss={(id) =>
@@ -1539,11 +1558,84 @@ export default function AppShell() {
               )}
             </button>
 
-            <span className="hidden rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 sm:inline-block dark:bg-slate-800 dark:text-slate-300">
-              {userEmail ?? "Demo • Gocopet"}
-            </span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-blue-600 text-xs font-bold text-white shadow-xs">
-              {(userEmail ?? "AD").slice(0, 2).toUpperCase()}
+            {/* Nút tài khoản góc trên phải: bấm vào hiện Thông tin tài khoản & Đăng xuất */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setAccountMenuOpen((prev) => !prev)}
+                className="btn-press flex items-center gap-2 rounded-full border border-slate-200 bg-white/90 py-1 pl-1 pr-2.5 shadow-2xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800"
+              >
+                <div className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-blue-600 text-[11px] font-bold text-white">
+                  {(currentStaffProfile?.fullName ?? userEmail ?? "AD")
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </div>
+                <span className="hidden max-w-[140px] truncate text-xs font-semibold text-slate-700 sm:inline-block dark:text-slate-200">
+                  {currentStaffProfile?.fullName ?? userEmail}
+                </span>
+              </button>
+
+              {accountMenuOpen && (
+                <>
+                  <div
+                    onClick={() => setAccountMenuOpen(false)}
+                    className="fixed inset-0 z-40"
+                  />
+                  <div className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+                    <div className="flex items-center gap-3 border-b border-slate-100 pb-3 dark:border-slate-800">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-blue-600 text-sm font-bold text-white">
+                        {(currentStaffProfile?.fullName ?? userEmail ?? "AD")
+                          .slice(0, 2)
+                          .toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                          {currentStaffProfile?.fullName ?? "Tài khoản Gocopet"}
+                        </p>
+                        <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                          {userEmail}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="my-3 space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">Vai trò:</span>
+                        <span className="rounded-md bg-blue-100 px-2 py-0.5 text-[11px] font-bold uppercase text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                          {userRole}
+                        </span>
+                      </div>
+                      {currentStaffProfile?.phone && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-500">Số điện thoại:</span>
+                          <span className="font-semibold text-slate-700 dark:text-slate-200">
+                            {currentStaffProfile.phone}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">Quyền thao tác:</span>
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">
+                          Xem{canEdit ? " • Sửa" : ""}
+                          {canDelete ? " • Xóa" : ""}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        handleLogout();
+                      }}
+                      className="btn-press flex w-full items-center justify-center gap-2 rounded-xl bg-rose-50 py-2.5 text-xs font-bold text-rose-600 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-300"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      Đăng xuất tài khoản
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </header>

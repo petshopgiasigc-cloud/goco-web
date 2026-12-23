@@ -30,8 +30,8 @@ body {
   overflow-x: hidden;
 }
 
-/* Chặn iOS/Android tự động zoom màn hình khi bấm nhập bàn phím */
-@media (max-width: 768px) {
+/* Chặn tuyệt đối iOS/Android tự động zoom màn hình khi bấm nhập bàn phím (iOS yêu cầu >= 16px) */
+@media (max-width: 1024px), (pointer: coarse) {
   input,
   select,
   textarea {
