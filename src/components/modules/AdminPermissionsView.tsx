@@ -2,8 +2,17 @@
 
 import { useState } from "react";
 import { createClient as createSupabaseRawClient } from "@supabase/supabase-js";
-import { KeyRound, ShieldCheck, UserPlus, Users } from "lucide-react";
+import {
+  Edit3,
+  KeyRound,
+  Mail,
+  ShieldCheck,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { RolePermission, StaffMember, StaffRole } from "@/types/database";
+import { createClient } from "@/lib/supabase/client";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
 
 export const ALL_PERMISSION_TABS = [
@@ -46,7 +55,18 @@ interface AdminPermissionsViewProps {
     phone: string;
     role: StaffRole;
   }) => Promise<void>;
+  onUpdateStaffProfile: (
+    staffId: string,
+    payload: {
+      fullName: string;
+      email: string;
+      phone: string;
+      role: StaffRole;
+    }
+  ) => Promise<void>;
+  onDeleteStaff: (staffId: string) => Promise<void>;
   onUpdateStaffRole: (staffId: string, role: StaffRole) => Promise<void>;
+  onSendPasswordReset: (email: string) => Promise<void>;
 }
 
 export default function AdminPermissionsView({
@@ -54,10 +74,14 @@ export default function AdminPermissionsView({
   rolePermissions,
   onSaveRolePermission,
   onCreateStaffAccount,
+  onUpdateStaffProfile,
+  onDeleteStaff,
   onUpdateStaffRole,
+  onSendPasswordReset,
 }: AdminPermissionsViewProps) {
-  const [subTab, setSubTab] = useState<"permissions" | "accounts">("permissions");
+  const [subTab, setSubTab] = useState<"permissions" | "accounts">("accounts");
   const [openCreateModal, setOpenCreateModal] = useState(false);
+  const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -96,32 +120,61 @@ export default function AdminPermissionsView({
     );
   };
 
-  const handleCreateAccount = async (e: React.FormEvent) => {
+  const openNewAccount = () => {
+    setEditingStaff(null);
+    setFullName("");
+    setEmail("");
+    setPassword("");
+    setPhone("");
+    setRole("groomer");
+    setOpenCreateModal(true);
+  };
+
+  const openEditAccount = (m: StaffMember) => {
+    setEditingStaff(m);
+    setFullName(m.fullName);
+    setEmail(m.email ?? "");
+    setPassword("");
+    setPhone(m.phone ?? "");
+    setRole(m.role);
+    setOpenCreateModal(true);
+  };
+
+  const handleSaveAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !email.trim()) return;
     setCreating(true);
     setCreateNote(null);
     try {
-      const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const key =
-        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      if (url && key && password.length >= 6) {
-        // Dùng client tạm không lưu session để Admin không bị đăng xuất khi tạo nhân viên mới
-        const tempClient = createSupabaseRawClient(url, key, {
-          auth: { persistSession: false, autoRefreshToken: false },
+      if (editingStaff) {
+        await onUpdateStaffProfile(editingStaff.id, {
+          fullName,
+          email,
+          phone,
+          role,
         });
-        const { error: signUpErr } = await tempClient.auth.signUp({
-          email: email.trim(),
-          password,
-        });
-        if (signUpErr) {
-          setCreateNote(
-            `Đã lưu nhân viên vào bảng phân quyền. Lưu ý tạo Auth: ${signUpErr.message}`
-          );
+      } else {
+        const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+        const key =
+          process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+        if (url && key && password.length >= 6) {
+          const tempClient = createSupabaseRawClient(url, key, {
+            auth: { persistSession: false, autoRefreshToken: false },
+          });
+          const { error: signUpErr } = await tempClient.auth.signUp({
+            email: email.trim(),
+            password,
+          });
+          if (signUpErr) {
+            setCreateNote(
+              `Đã lưu nhân viên vào bảng phân quyền. Lưu ý tạo Auth: ${signUpErr.message}`
+            );
+          }
         }
+        await onCreateStaffAccount({ fullName, email, phone, role });
       }
-      await onCreateStaffAccount({ fullName, email, phone, role });
+      setEditingStaff(null);
       setFullName("");
       setEmail("");
       setPassword("");
@@ -130,6 +183,12 @@ export default function AdminPermissionsView({
     } finally {
       setCreating(false);
     }
+  };
+
+  const handleQuickResetMail = async (targetEmail: string) => {
+    const supabase = createClient();
+    if (!supabase) return;
+    await onSendPasswordReset(targetEmail);
   };
 
   return (
@@ -146,7 +205,7 @@ export default function AdminPermissionsView({
           </p>
         </div>
         <button
-          onClick={() => setOpenCreateModal(true)}
+          onClick={openNewAccount}
           className="btn-press inline-flex items-center justify-center gap-1.5 self-start rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700"
         >
           <UserPlus className="h-4 w-4" />
@@ -283,14 +342,14 @@ export default function AdminPermissionsView({
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={m.role}
                   disabled={m.email?.toLowerCase() === "tamfa0x@gmail.com"}
                   onChange={(e) =>
                     onUpdateStaffRole(m.id, e.target.value as StaffRole)
                   }
-                  className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 >
                   <option value="admin">Admin (Quản trị)</option>
                   <option value="owner">Chủ shop</option>
@@ -298,19 +357,55 @@ export default function AdminPermissionsView({
                   <option value="groomer">Nhân viên cắt tỉa (Spa)</option>
                   <option value="cashier">Thu ngân / Bán hàng</option>
                 </select>
+                {m.email && (
+                  <button
+                    type="button"
+                    onClick={() => handleQuickResetMail(m.email!)}
+                    title="Gửi link đặt lại mật khẩu về Gmail"
+                    className="btn-press inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-xl border border-blue-200 bg-blue-50 px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    Reset MK
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => openEditAccount(m)}
+                  title="Sửa thông tin tài khoản"
+                  className="btn-press flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-blue-600 dark:border-slate-700 dark:text-slate-300"
+                >
+                  <Edit3 className="h-4 w-4" />
+                </button>
+                {m.email?.toLowerCase() !== "tamfa0x@gmail.com" && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteStaff(m.id)}
+                    title="Xóa tài khoản"
+                    className="btn-press flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200 text-rose-500 hover:bg-rose-50 dark:border-rose-900/60 dark:hover:bg-rose-950/50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
               </div>
             </div>
           ))}
         </div>
       )}
 
-      {/* Modal Tạo tài khoản mới */}
+      {/* Modal Thêm / Sửa tài khoản */}
       <SpringModal
         open={openCreateModal}
-        onClose={() => setOpenCreateModal(false)}
-        title="Tạo tài khoản Chủ shop / Nhân viên mới"
+        onClose={() => {
+          setEditingStaff(null);
+          setOpenCreateModal(false);
+        }}
+        title={
+          editingStaff
+            ? `Sửa tài khoản — ${editingStaff.fullName}`
+            : "Tạo tài khoản Chủ shop / Nhân viên mới"
+        }
       >
-        <form onSubmit={handleCreateAccount} className="space-y-3">
+        <form onSubmit={handleSaveAccount} className="space-y-3">
           <div>
             <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
               Họ và tên *
@@ -320,7 +415,7 @@ export default function AdminPermissionsView({
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder="VD: Minh Anh (Cắt tỉa)"
-              className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -331,37 +426,42 @@ export default function AdminPermissionsView({
               <input
                 type="email"
                 required
+                disabled={editingStaff?.email?.toLowerCase() === "tamfa0x@gmail.com"}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="nhanvien@gocopet.vn"
-                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                placeholder="nhanvien@gmail.com"
+                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-base disabled:opacity-60 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Mật khẩu khởi tạo (≥ 6 ký tự)
-              </label>
-              <input
-                type="password"
-                minLength={6}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••"
-                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
+            {!editingStaff && (
+              <div>
+                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Mật khẩu khởi tạo (≥ 6 ký tự)
+                </label>
+                <input
+                  type="password"
+                  minLength={6}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••"
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+            )}
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                 Vai trò phân quyền
               </label>
               <select
                 value={role}
+                disabled={editingStaff?.email?.toLowerCase() === "tamfa0x@gmail.com"}
                 onChange={(e) => setRole(e.target.value as StaffRole)}
-                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-base disabled:opacity-60 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               >
+                <option value="admin">Admin (Quản trị)</option>
                 <option value="owner">Chủ shop</option>
                 <option value="vet">Bác sĩ thú y</option>
                 <option value="groomer">Nhân viên cắt tỉa (Spa)</option>
@@ -370,26 +470,32 @@ export default function AdminPermissionsView({
             </div>
             <div>
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Số điện thoại
+                Số điện thoại (dùng để đăng nhập bằng SĐT)
               </label>
               <input
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="09xx..."
-                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
           </div>
           <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
             <KeyRound className="h-3.5 w-3.5 shrink-0" />
-            Tài khoản sẽ nhận quyền hiển thị đúng theo bảng Phân quyền bên ngoài.
+            {editingStaff
+              ? "Cập nhật thông tin hiển thị, SĐT đăng nhập và vai trò của tài khoản."
+              : "Tài khoản sẽ nhận quyền hiển thị đúng theo bảng Phân quyền bên ngoài."}
           </p>
           <button
             type="submit"
             disabled={creating}
             className="btn-press w-full rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
           >
-            {creating ? "Đang tạo tài khoản..." : "Tạo tài khoản & Phân quyền"}
+            {creating
+              ? "Đang lưu..."
+              : editingStaff
+              ? "Lưu thay đổi tài khoản"
+              : "Tạo tài khoản & Phân quyền"}
           </button>
         </form>
       </SpringModal>

@@ -1606,6 +1606,39 @@ export async function updateStaffRoleInDb(
   if (error) throw error;
 }
 
+export async function updateStaffProfileInDb(
+  supabase: SupabaseClient,
+  staffId: string,
+  payload: {
+    fullName: string;
+    email: string;
+    phone: string;
+    role: StaffRole;
+  }
+) {
+  const { error } = await supabase
+    .from("staff")
+    .update({
+      full_name: payload.fullName.trim(),
+      email: payload.email.trim().toLowerCase() || null,
+      phone: payload.phone.trim() || null,
+      role: payload.role,
+    })
+    .eq("id", staffId);
+  if (error) throw error;
+}
+
+export async function deleteStaffInDb(
+  supabase: SupabaseClient,
+  staffId: string
+) {
+  const { error } = await supabase
+    .from("staff")
+    .update({ is_active: false })
+    .eq("id", staffId);
+  if (error) throw error;
+}
+
 export async function updateReminderStatusInDb(
   supabase: SupabaseClient,
   reminderId: string,

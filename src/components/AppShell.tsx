@@ -70,6 +70,7 @@ import {
   deleteProductInDb,
   deleteServiceInDb,
   deleteSpaStyleInDb,
+  deleteStaffInDb,
   deleteSupplierInDb,
   fetchAllGocopetData,
   saveProductInDb,
@@ -84,6 +85,7 @@ import {
   updatePetInDb,
   updateReminderStatusInDb,
   updateStaffCompensationInDb,
+  updateStaffProfileInDb,
   updateStaffRoleInDb,
   updateSupplierInDb,
   uploadPetPhotoToStorage,
@@ -1309,6 +1311,57 @@ export default function AppShell() {
     }
   };
 
+  const handleUpdateStaffProfile = async (
+    staffId: string,
+    payload: {
+      fullName: string;
+      email: string;
+      phone: string;
+      role: StaffRole;
+    }
+  ) => {
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await updateStaffProfileInDb(supabase, staffId, payload);
+      await syncFromSupabase(false);
+      pushToast(`Đã cập nhật tài khoản ${payload.fullName}`);
+    } catch {
+      pushToast("Lỗi cập nhật thông tin tài khoản.", "error");
+    }
+  };
+
+  const handleDeleteStaff = async (staffId: string) => {
+    setStaff((prev) => prev.filter((s) => s.id !== staffId));
+    pushToast("Đã xóa tài khoản nhân viên");
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await deleteStaffInDb(supabase, staffId);
+    } catch {
+      pushToast("Lỗi xóa tài khoản.", "error");
+    }
+  };
+
+  const handleSendPasswordReset = async (targetEmail: string) => {
+    const supabase = createClient();
+    if (!supabase) return;
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      targetEmail.trim(),
+      {
+        redirectTo:
+          typeof window !== "undefined" ? window.location.origin : undefined,
+      }
+    );
+    if (error) {
+      pushToast(`Không gửi được email: ${error.message}`, "error");
+      return;
+    }
+    pushToast(
+      `Đã gửi link đặt lại mật khẩu về Gmail ${targetEmail}!`
+    );
+  };
+
   if (authChecking) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6 dark:bg-slate-950">
@@ -1622,17 +1675,31 @@ export default function AppShell() {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        handleLogout();
-                      }}
-                      className="btn-press flex w-full items-center justify-center gap-2 rounded-xl bg-rose-50 py-2.5 text-xs font-bold text-rose-600 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-300"
-                    >
-                      <LogOut className="h-4 w-4" />
-                      Đăng xuất tài khoản
-                    </button>
+                    <div className="space-y-2">
+                      {userEmail && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            handleSendPasswordReset(userEmail);
+                          }}
+                          className="btn-press flex w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300"
+                        >
+                          Đổi / Quên mật khẩu (gửi về Gmail)
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          handleLogout();
+                        }}
+                        className="btn-press flex w-full items-center justify-center gap-2 rounded-xl bg-rose-50 py-2.5 text-xs font-bold text-rose-600 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-300"
+                      >
+                        <LogOut className="h-4 w-4" />
+                        Đăng xuất tài khoản
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
@@ -1793,7 +1860,10 @@ export default function AppShell() {
                   rolePermissions={rolePermissions}
                   onSaveRolePermission={handleSaveRolePermission}
                   onCreateStaffAccount={handleCreateStaffAccount}
+                  onUpdateStaffProfile={handleUpdateStaffProfile}
+                  onDeleteStaff={handleDeleteStaff}
                   onUpdateStaffRole={handleUpdateStaffRole}
+                  onSendPasswordReset={handleSendPasswordReset}
                 />
               )}
             </PageTransition>
