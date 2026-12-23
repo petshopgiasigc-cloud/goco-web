@@ -8,6 +8,14 @@ export interface StaffMember {
   avatarColor: string;
 }
 
+export interface ServiceItem {
+  id: string;
+  name: string;
+  category: "clinic" | "vaccine" | "spa" | "boarding";
+  price: number;
+  durationMinutes: number;
+}
+
 export interface Pet {
   id: string;
   customerId: string;
@@ -36,6 +44,7 @@ export interface Customer {
 
 export interface Appointment {
   id: string;
+  appointmentDate: string; // YYYY-MM-DD
   timeSlot: string;
   staffId: string;
   customerName: string;
@@ -53,6 +62,7 @@ export interface MedicalRecord {
   petName: string;
   ownerName: string;
   visitDate: string;
+  visitDateIso: string; // YYYY-MM-DD
   type: "exam" | "vaccine" | "deworm" | "spa_note";
   vetName: string;
   diagnosis: string;
@@ -94,9 +104,52 @@ export interface ReminderItem {
   reason: string;
   daysSinceLast: number;
   dueDate: string;
+  dueDateIso: string; // YYYY-MM-DD
   promoCode: string;
   discountPercent: number;
   status: "due" | "sent" | "booked";
+}
+
+export interface InvoiceRecord {
+  id: string;
+  invoiceCode: string;
+  customerName: string;
+  customerId?: string;
+  subtotal: number;
+  discountAmount: number;
+  totalAmount: number;
+  paymentMethod: "cash" | "transfer" | "card";
+  status: "paid" | "unpaid" | "refunded";
+  createdAt: string;
+  createdDateIso: string; // YYYY-MM-DD
+  items: {
+    itemType: "service" | "product" | "boarding";
+    itemName: string;
+    qty: number;
+    unitPrice: number;
+    lineTotal: number;
+  }[];
+}
+
+export interface CustomerPackage {
+  id: string;
+  customerId: string;
+  customerName: string;
+  petName?: string;
+  packageName: string;
+  totalSessions: number;
+  usedSessions: number;
+  pricePaid: number;
+  expiresAt?: string;
+}
+
+export interface ShopSettings {
+  shopName: string;
+  phone: string;
+  address: string;
+  bankCode: string;
+  bankAccount: string;
+  bankOwner: string;
 }
 
 export interface MonthlyReport {

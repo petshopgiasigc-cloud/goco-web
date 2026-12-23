@@ -54,6 +54,11 @@ export default function CustomersPetsView({
   onCreateMedicalRecord,
 }: CustomersPetsViewProps) {
   const [query, setQuery] = useState("");
+  const [speciesFilter, setSpeciesFilter] = useState("all");
+  const [onlyDebt, setOnlyDebt] = useState(false);
+  const [medTypeFilter, setMedTypeFilter] = useState("all");
+  const [medFromDate, setMedFromDate] = useState("");
+  const [medToDate, setMedToDate] = useState("");
   const [selectedCustomerId, setSelectedCustomerId] = useState(
     customers[0]?.id ?? ""
   );
@@ -88,21 +93,36 @@ export default function CustomersPetsView({
   const [medMedicine, setMedMedicine] = useState("");
   const [medNextDue, setMedNextDue] = useState("");
 
-  const filtered = customers.filter(
-    (c) =>
+  const filtered = customers.filter((c) => {
+    const matchQuery =
       c.fullName.toLowerCase().includes(query.toLowerCase()) ||
       c.phone.includes(query) ||
-      c.pets.some((p) => p.name.toLowerCase().includes(query.toLowerCase()))
-  );
+      c.pets.some((p) => p.name.toLowerCase().includes(query.toLowerCase()));
+    if (!matchQuery) return false;
+    if (
+      speciesFilter !== "all" &&
+      !c.pets.some((p) => p.species === speciesFilter)
+    )
+      return false;
+    if (onlyDebt && (c.debtAmount ?? 0) <= 0) return false;
+    return true;
+  });
 
   const selectedCustomer =
     customers.find((c) => c.id === selectedCustomerId) ?? filtered[0];
 
-  const relatedRecords = medicalRecords.filter(
-    (r) =>
-      selectedCustomer &&
-      selectedCustomer.pets.some((pet) => pet.id === r.petId)
-  );
+  const relatedRecords = medicalRecords.filter((r) => {
+    if (
+      !selectedCustomer ||
+      !selectedCustomer.pets.some((pet) => pet.id === r.petId)
+    )
+      return false;
+    if (medTypeFilter !== "all" && r.type !== medTypeFilter) return false;
+    if (medFromDate && r.visitDateIso && r.visitDateIso < medFromDate)
+      return false;
+    if (medToDate && r.visitDateIso && r.visitDateIso > medToDate) return false;
+    return true;
+  });
 
   const handleAddCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -205,6 +225,30 @@ export default function CustomersPetsView({
             Thêm khách
           </button>
         </div>
+      </div>
+
+      {/* Bộ lọc thuộc tính khách hàng */}
+      <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+        <select
+          value={speciesFilter}
+          onChange={(e) => setSpeciesFilter(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+        >
+          <option value="all">Mọi loài thú cưng</option>
+          <option value="dog">🐶 Chỉ khách nuôi Chó</option>
+          <option value="cat">🐱 Chỉ khách nuôi Mèo</option>
+        </select>
+        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300">
+          <input
+            type="checkbox"
+            checked={onlyDebt}
+            onChange={(e) => setOnlyDebt(e.target.checked)}
+          />
+          Chỉ khách đang có công nợ
+        </label>
+        <span className="ml-auto text-xs text-slate-500">
+          Hiển thị <strong>{filtered.length}</strong> khách hàng
+        </span>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -350,6 +394,32 @@ export default function CustomersPetsView({
                       Ghi bệnh án / Tiêm
                     </button>
                   )}
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <select
+                    value={medTypeFilter}
+                    onChange={(e) => setMedTypeFilter(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  >
+                    <option value="all">Mọi loại bệnh án</option>
+                    <option value="vaccine">Tiêm Vaccine</option>
+                    <option value="exam">Khám & Điều trị</option>
+                    <option value="deworm">Tẩy giun / Ve</option>
+                    <option value="spa_note">Spa / Cắt tỉa</option>
+                  </select>
+                  <input
+                    type="date"
+                    value={medFromDate}
+                    onChange={(e) => setMedFromDate(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                  <span className="text-xs text-slate-400">→</span>
+                  <input
+                    type="date"
+                    value={medToDate}
+                    onChange={(e) => setMedToDate(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
                 </div>
                 <div className="mt-4 space-y-3">
                   {relatedRecords.length === 0 ? (

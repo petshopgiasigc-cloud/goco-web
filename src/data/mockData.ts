@@ -2,16 +2,21 @@ import {
   Appointment,
   BoardingRoom,
   Customer,
+  CustomerPackage,
+  InvoiceRecord,
   MedicalRecord,
   MonthlyReport,
   Product,
   ReminderItem,
+  ServiceItem,
   StaffMember,
 } from "@/types/database";
 
 export function formatVnd(amount: number): string {
   return new Intl.NumberFormat("vi-VN").format(amount) + "đ";
 }
+
+const TODAY_ISO = new Date().toISOString().slice(0, 10);
 
 export const INITIAL_STAFF: StaffMember[] = [
   {
@@ -44,6 +49,15 @@ export const INITIAL_STAFF: StaffMember[] = [
   },
 ];
 
+export const INITIAL_SERVICES: ServiceItem[] = [
+  { id: "sv-1", name: "Khám tổng quát", category: "clinic", price: 150000, durationMinutes: 30 },
+  { id: "sv-2", name: "Tiêm Vaccine 7 bệnh (Chó)", category: "vaccine", price: 280000, durationMinutes: 30 },
+  { id: "sv-3", name: "Tiêm Vaccine 4 bệnh (Mèo)", category: "vaccine", price: 260000, durationMinutes: 30 },
+  { id: "sv-4", name: "Tẩy giun & Nhỏ ve rận", category: "vaccine", price: 120000, durationMinutes: 15 },
+  { id: "sv-5", name: "Tắm vệ sinh & Sấy chải", category: "spa", price: 180000, durationMinutes: 60 },
+  { id: "sv-6", name: "Combo Cắt tỉa tạo kiểu Spa", category: "spa", price: 350000, durationMinutes: 90 },
+];
+
 export const TIME_SLOTS = [
   "08:30",
   "09:30",
@@ -57,6 +71,7 @@ export const TIME_SLOTS = [
 export const INITIAL_APPOINTMENTS: Appointment[] = [
   {
     id: "ap-1",
+    appointmentDate: TODAY_ISO,
     timeSlot: "08:30",
     staffId: "st-1",
     customerName: "Nguyễn Minh Tuấn",
@@ -69,6 +84,7 @@ export const INITIAL_APPOINTMENTS: Appointment[] = [
   },
   {
     id: "ap-2",
+    appointmentDate: TODAY_ISO,
     timeSlot: "09:30",
     staffId: "st-3",
     customerName: "Trần Bảo Ngọc",
@@ -81,6 +97,7 @@ export const INITIAL_APPOINTMENTS: Appointment[] = [
   },
   {
     id: "ap-3",
+    appointmentDate: TODAY_ISO,
     timeSlot: "10:30",
     staffId: "st-2",
     customerName: "Lê Quốc Huy",
@@ -93,6 +110,7 @@ export const INITIAL_APPOINTMENTS: Appointment[] = [
   },
   {
     id: "ap-4",
+    appointmentDate: TODAY_ISO,
     timeSlot: "14:00",
     staffId: "st-4",
     customerName: "Phạm Hoàng Long",
@@ -105,6 +123,7 @@ export const INITIAL_APPOINTMENTS: Appointment[] = [
   },
   {
     id: "ap-5",
+    appointmentDate: TODAY_ISO,
     timeSlot: "15:00",
     staffId: "st-1",
     customerName: "Đặng Thu Thảo",
@@ -115,18 +134,6 @@ export const INITIAL_APPOINTMENTS: Appointment[] = [
     category: "vaccine",
     status: "scheduled",
   },
-  {
-    id: "ap-6",
-    timeSlot: "16:00",
-    staffId: "st-3",
-    customerName: "Võ Văn Sơn",
-    phone: "0918 443 221",
-    petName: "Corgi Bơ",
-    petSpecies: "dog",
-    serviceName: "Combo Cắt tỉa Spa",
-    category: "spa",
-    status: "scheduled",
-  },
 ];
 
 export const INITIAL_CUSTOMERS: Customer[] = [
@@ -135,6 +142,7 @@ export const INITIAL_CUSTOMERS: Customer[] = [
     fullName: "Nguyễn Minh Tuấn",
     phone: "0912 345 123",
     zaloOrFb: "Zalo: Minh Tuấn",
+    debtAmount: 0,
     totalVisits: 6,
     totalSpent: 2850000,
     pets: [
@@ -157,6 +165,7 @@ export const INITIAL_CUSTOMERS: Customer[] = [
     fullName: "Trần Bảo Ngọc",
     phone: "0988 221 456",
     zaloOrFb: "FB: Bảo Ngọc Trần",
+    debtAmount: 250000,
     totalVisits: 9,
     totalSpent: 4620000,
     pets: [
@@ -189,6 +198,7 @@ export const INITIAL_CUSTOMERS: Customer[] = [
     fullName: "Lê Quốc Huy",
     phone: "0934 778 990",
     zaloOrFb: "Zalo: Quốc Huy",
+    debtAmount: 0,
     totalVisits: 4,
     totalSpent: 1740000,
     pets: [
@@ -214,6 +224,7 @@ export const INITIAL_MEDICAL_RECORDS: MedicalRecord[] = [
     petName: "Milo",
     ownerName: "Nguyễn Minh Tuấn",
     visitDate: "23/12/2026",
+    visitDateIso: TODAY_ISO,
     type: "vaccine",
     vetName: "BS. Minh Quân",
     diagnosis: "Sức khỏe ổn định, đủ điều kiện tiêm phòng",
@@ -226,6 +237,7 @@ export const INITIAL_MEDICAL_RECORDS: MedicalRecord[] = [
     petName: "Mochi",
     ownerName: "Lê Quốc Huy",
     visitDate: "10/11/2026",
+    visitDateIso: "2026-11-10",
     type: "exam",
     vetName: "BS. Thu Hà",
     diagnosis: "Viêm tai nhẹ do nấm",
@@ -238,6 +250,7 @@ export const INITIAL_MEDICAL_RECORDS: MedicalRecord[] = [
     petName: "Xám",
     ownerName: "Trần Bảo Ngọc",
     visitDate: "02/12/2026",
+    visitDateIso: "2026-12-02",
     type: "deworm",
     vetName: "BS. Minh Quân",
     diagnosis: "Tẩy giun định kỳ 3 tháng",
@@ -310,6 +323,7 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: "pr-1",
     sku: "FOOD-01",
+    barcode: "893000100001",
     name: "Hạt Royal Canin Poodle Adult 1.5kg",
     category: "food",
     sellPrice: 395000,
@@ -320,6 +334,7 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: "pr-2",
     sku: "FOOD-02",
+    barcode: "893000100002",
     name: "Pate Whiskas Cá Biển 80g",
     category: "food",
     sellPrice: 16000,
@@ -330,6 +345,7 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: "pr-3",
     sku: "MED-01",
+    barcode: "893000100003",
     name: "NexGard Spectra (Trị ve rận & giun)",
     category: "medicine",
     sellPrice: 290000,
@@ -340,6 +356,7 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: "pr-4",
     sku: "ACC-01",
+    barcode: "893000100004",
     name: "Vòng cổ chống liếm size M",
     category: "accessory",
     sellPrice: 85000,
@@ -350,6 +367,7 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: "pr-5",
     sku: "HYG-01",
+    barcode: "893000100005",
     name: "Sữa tắm SOS khử mùi lông trắng 530ml",
     category: "hygiene",
     sellPrice: 155000,
@@ -368,6 +386,7 @@ export const INITIAL_REMINDERS: ReminderItem[] = [
     reason: "Đến kỳ cắt tỉa lông & tắm Spa (30 ngày)",
     daysSinceLast: 30,
     dueDate: "23/12/2026",
+    dueDateIso: TODAY_ISO,
     promoCode: "GOCOPET15",
     discountPercent: 15,
     status: "due",
@@ -380,6 +399,7 @@ export const INITIAL_REMINDERS: ReminderItem[] = [
     reason: "Nhắc lịch tiêm Vaccine 4 bệnh nhắc lại",
     daysSinceLast: 360,
     dueDate: "28/12/2026",
+    dueDateIso: "2026-12-28",
     promoCode: "VACCINE10",
     discountPercent: 10,
     status: "due",
@@ -392,23 +412,15 @@ export const INITIAL_REMINDERS: ReminderItem[] = [
     reason: "Đến kỳ tẩy giun & nhỏ gáy trị ve rận (90 ngày)",
     daysSinceLast: 88,
     dueDate: "25/12/2026",
+    dueDateIso: "2026-12-25",
     promoCode: "GOCOPET15",
     discountPercent: 15,
     status: "sent",
   },
-  {
-    id: "rem-4",
-    customerName: "Phạm Tiến Đạt",
-    phone: "0982 334 556",
-    petName: "Sữa (Samoyed)",
-    reason: "Đến kỳ tắm gỡ rối lông định kỳ (21 ngày)",
-    daysSinceLast: 22,
-    dueDate: "22/12/2026",
-    promoCode: "SPA20",
-    discountPercent: 20,
-    status: "booked",
-  },
 ];
+
+export const INITIAL_INVOICES: InvoiceRecord[] = [];
+export const INITIAL_PACKAGES: CustomerPackage[] = [];
 
 export const MONTHLY_REPORTS: MonthlyReport[] = [
   { month: "T7", returnRate: 31, appointments: 195, revenueMillion: 98, adSpendMillion: 18 },

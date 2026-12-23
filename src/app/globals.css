@@ -85,3 +85,24 @@ body {
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
+
+/* Chế độ in hóa đơn K80 / A5: ẩn toàn bộ giao diện ngoài khung hóa đơn */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  #gocopet-print-receipt,
+  #gocopet-print-receipt * {
+    visibility: visible !important;
+  }
+  #gocopet-print-receipt {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Calendar, Plus, UserCheck } from "lucide-react";
+import { Calendar, Filter, Plus, UserCheck } from "lucide-react";
 import { Appointment, StaffMember } from "@/types/database";
 import { TIME_SLOTS } from "@/data/mockData";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
@@ -29,6 +29,21 @@ export default function AppointmentsView({
   const [selectedStaffId, setSelectedStaffId] = useState(staff[0]?.id ?? "");
   const [selectedSlot, setSelectedSlot] = useState(TIME_SLOTS[0]);
 
+  // Bộ lọc thời gian & thuộc tính
+  const [filterDate, setFilterDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [filterCategory, setFilterCategory] = useState("all");
+  const [filterStatus, setFilterStatus] = useState("all");
+
+  const filteredAppointments = appointments.filter((a) => {
+    if (filterDate && a.appointmentDate && a.appointmentDate !== filterDate)
+      return false;
+    if (filterCategory !== "all" && a.category !== filterCategory) return false;
+    if (filterStatus !== "all" && a.status !== filterStatus) return false;
+    return true;
+  });
+
   const openQuickSlot = (staffId: string, slot: string) => {
     setSelectedStaffId(staffId);
     setSelectedSlot(slot);
@@ -41,6 +56,7 @@ export default function AppointmentsView({
 
     onAddAppointment({
       id: `ap-${Date.now()}`,
+      appointmentDate: filterDate,
       timeSlot: selectedSlot,
       staffId: selectedStaffId,
       customerName: customerName.trim(),
@@ -84,6 +100,50 @@ export default function AppointmentsView({
         >
           <Plus className="h-4 w-4" />
           Đặt lịch nhanh
+        </button>
+      </div>
+
+      {/* Thanh lọc theo ngày, nhóm dịch vụ & trạng thái */}
+      <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300">
+          <Filter className="h-4 w-4 text-blue-500" />
+          Bộ lọc:
+        </span>
+        <input
+          type="date"
+          value={filterDate}
+          onChange={(e) => setFilterDate(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+        />
+        <select
+          value={filterCategory}
+          onChange={(e) => setFilterCategory(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+        >
+          <option value="all">Mọi nhóm dịch vụ</option>
+          <option value="clinic">Khám bệnh</option>
+          <option value="vaccine">Tiêm phòng / Tẩy giun</option>
+          <option value="spa">Spa / Cắt tỉa</option>
+        </select>
+        <select
+          value={filterStatus}
+          onChange={(e) => setFilterStatus(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+        >
+          <option value="all">Mọi trạng thái</option>
+          <option value="scheduled">Đã hẹn</option>
+          <option value="checked_in">Đang làm</option>
+          <option value="completed">Hoàn tất</option>
+        </select>
+        <button
+          onClick={() => {
+            setFilterDate(new Date().toISOString().slice(0, 10));
+            setFilterCategory("all");
+            setFilterStatus("all");
+          }}
+          className="ml-auto text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+        >
+          Hôm nay
         </button>
       </div>
 
@@ -146,7 +206,7 @@ export default function AppointmentsView({
                   </div>
                 </td>
                 {staff.map((member) => {
-                  const appt = appointments.find(
+                  const appt = filteredAppointments.find(
                     (a) => a.staffId === member.id && a.timeSlot === slot
                   );
                   return (

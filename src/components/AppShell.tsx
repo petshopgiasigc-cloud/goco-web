@@ -22,33 +22,46 @@ import {
   INITIAL_APPOINTMENTS,
   INITIAL_BOARDING_ROOMS,
   INITIAL_CUSTOMERS,
+  INITIAL_INVOICES,
   INITIAL_MEDICAL_RECORDS,
+  INITIAL_PACKAGES,
   INITIAL_PRODUCTS,
   INITIAL_REMINDERS,
+  INITIAL_SERVICES,
   INITIAL_STAFF,
 } from "@/data/mockData";
 import {
   Appointment,
   BoardingRoom,
   Customer,
+  CustomerPackage,
+  InvoiceRecord,
   MedicalRecord,
   Product,
   ReminderItem,
+  ServiceItem,
+  ShopSettings,
   StaffMember,
   StaffRole,
 } from "@/types/database";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import {
+  DEFAULT_SHOP_SETTINGS,
+  UnifiedPosLine,
   checkInBoardingRoomInDb,
-  checkoutPosInDb,
+  checkoutUnifiedPosInDb,
   createAppointmentInDb,
   createCustomerInDb,
+  createCustomerPackageInDb,
   createMedicalRecordInDb,
   createPetInDb,
   fetchAllGocopetData,
+  saveShopSettingsInDb,
+  settleCustomerDebtInDb,
   updateBoardingRoomStatusInDb,
   updateReminderStatusInDb,
   uploadPetPhotoToStorage,
+  usePackageSessionInDb,
 } from "@/lib/gocopetService";
 import {
   DashboardSkeleton,
@@ -90,6 +103,7 @@ export default function AppShell() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const [staff, setStaff] = useState<StaffMember[]>(INITIAL_STAFF);
+  const [services, setServices] = useState<ServiceItem[]>(INITIAL_SERVICES);
   const [appointments, setAppointments] =
     useState<Appointment[]>(INITIAL_APPOINTMENTS);
   const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
@@ -99,6 +113,11 @@ export default function AppShell() {
   const [rooms, setRooms] = useState<BoardingRoom[]>(INITIAL_BOARDING_ROOMS);
   const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
   const [reminders, setReminders] = useState<ReminderItem[]>(INITIAL_REMINDERS);
+  const [invoices, setInvoices] = useState<InvoiceRecord[]>(INITIAL_INVOICES);
+  const [packages, setPackages] = useState<CustomerPackage[]>(INITIAL_PACKAGES);
+  const [shopSettings, setShopSettings] = useState<ShopSettings>(
+    DEFAULT_SHOP_SETTINGS
+  );
 
   const supabaseReady = isSupabaseConfigured();
   const isLiveSupabase = Boolean(supabaseReady && userEmail && !demoMode);
@@ -141,12 +160,16 @@ export default function AppShell() {
       try {
         const snap = await fetchAllGocopetData(supabase, userId);
         if (snap.staff.length > 0) setStaff(snap.staff);
+        if (snap.services.length > 0) setServices(snap.services);
         setAppointments(snap.appointments);
         setCustomers(snap.customers);
         setMedicalRecords(snap.medicalRecords);
         if (snap.rooms.length > 0) setRooms(snap.rooms);
         if (snap.products.length > 0) setProducts(snap.products);
         setReminders(snap.reminders);
+        setInvoices(snap.invoices);
+        setPackages(snap.packages);
+        setShopSettings(snap.shopSettings);
         setUserRole(snap.currentUserRole);
       } catch (err) {
         console.error("Lỗi đồng bộ Supabase:", err);
@@ -358,6 +381,7 @@ export default function AppShell() {
           petName: pet?.name ?? "Bé",
           ownerName: cus?.fullName ?? "",
           visitDate: new Date().toLocaleDateString("vi-VN"),
+          visitDateIso: new Date().toISOString().slice(0, 10),
           type: payload.recordType,
           vetName: vet?.fullName ?? "Bác sĩ",
           diagnosis: payload.diagnosis,
@@ -466,26 +490,175 @@ export default function AppShell() {
     }
   };
 
-  // 6. POS Thanh toán & Trừ tồn kho
-  const handleCheckout = async (
-    cart: Record<string, number>,
-    discountPercent: number
-  ) => {
-    const snapshotProducts = [...products];
+  // 6. POS Thanh toán Gộp (Dịch vụ + Lưu chuồng + Sản phẩm) & Trừ kho / Ghi nợ
+  const handleUnifiedCheckout = async (payload: {
+    lines: UnifiedPosLine[];
+    customerId?: string;
+    discountPercent: number;
+    paymentMethod: "cash" | "transfer" | "card";
+    isDebt: boolean;
+  }): Promise<InvoiceRecord | null> => {
+    // Optimistic trừ tồn kho sản phẩm
+    const productDelta = new Map(
+      payload.lines
+        .filter((l) => l.itemType === "product")
+        .map((l) => [l.refId, l.qty])
+    );
     setProducts((prev) =>
       prev.map((p) =>
-        cart[p.id] ? { ...p, stockQty: Math.max(0, p.stockQty - cart[p.id]) } : p
+        productDelta.has(p.id)
+          ? { ...p, stockQty: Math.max(0, p.stockQty - (productDelta.get(p.id) ?? 0)) }
+          : p
       )
     );
-    pushToast("Thanh toán thành công & đã tự động trừ tồn kho!");
 
+    const subtotal = payload.lines.reduce((s, l) => s + l.unitPrice * l.qty, 0);
+    const discountAmount = Math.round((subtotal * payload.discountPercent) / 100);
+    const totalAmount = subtotal - discountAmount;
+
+    if (!isLiveSupabase) {
+      const cus = customers.find((c) => c.id === payload.customerId);
+      const localInv: InvoiceRecord = {
+        id: `inv-${Date.now()}`,
+        invoiceCode: `HD-${Date.now().toString().slice(-6)}`,
+        customerId: payload.customerId,
+        customerName: cus?.fullName ?? "Khách lẻ",
+        subtotal,
+        discountAmount,
+        totalAmount,
+        paymentMethod: payload.paymentMethod,
+        status: payload.isDebt ? "unpaid" : "paid",
+        createdAt: new Date().toLocaleDateString("vi-VN"),
+        createdDateIso: new Date().toISOString().slice(0, 10),
+        items: payload.lines.map((l) => ({
+          itemType: l.itemType,
+          itemName: l.itemName,
+          qty: l.qty,
+          unitPrice: l.unitPrice,
+          lineTotal: l.unitPrice * l.qty,
+        })),
+      };
+      setInvoices((prev) => [localInv, ...prev]);
+      if (payload.isDebt && payload.customerId) {
+        setCustomers((prev) =>
+          prev.map((c) =>
+            c.id === payload.customerId
+              ? { ...c, debtAmount: (c.debtAmount ?? 0) + totalAmount }
+              : c
+          )
+        );
+      }
+      pushToast(
+        payload.isDebt
+          ? "Đã ghi công nợ & xuất hóa đơn!"
+          : "Thanh toán thành công & đã trừ tồn kho!"
+      );
+      return localInv;
+    }
+
+    const supabase = createClient();
+    if (!supabase) return null;
+    try {
+      const inv = await checkoutUnifiedPosInDb(supabase, payload);
+      await syncFromSupabase(false);
+      pushToast(
+        payload.isDebt
+          ? `Đã ghi công nợ (${inv.invoiceCode}) vào Supabase`
+          : `Xuất hóa đơn ${inv.invoiceCode} thành công!`
+      );
+      return inv;
+    } catch {
+      pushToast("Lỗi lưu hóa đơn POS lên Supabase.", "error");
+      return null;
+    }
+  };
+
+  const handleCreatePackage = async (payload: {
+    customerId: string;
+    petId?: string;
+    packageName: string;
+    totalSessions: number;
+    pricePaid: number;
+    expiresAt?: string;
+  }) => {
+    if (!isLiveSupabase) {
+      const cus = customers.find((c) => c.id === payload.customerId);
+      setPackages((prev) => [
+        {
+          id: `pkg-${Date.now()}`,
+          customerId: payload.customerId,
+          customerName: cus?.fullName ?? "Khách hàng",
+          packageName: payload.packageName,
+          totalSessions: payload.totalSessions,
+          usedSessions: 0,
+          pricePaid: payload.pricePaid,
+        },
+        ...prev,
+      ]);
+      pushToast(`Đã tạo gói "${payload.packageName}"`);
+      return;
+    }
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await createCustomerPackageInDb(supabase, payload);
+      await syncFromSupabase(false);
+      pushToast(`Đã tạo gói "${payload.packageName}" trên Supabase`);
+    } catch {
+      pushToast("Lỗi tạo gói Combo.", "error");
+    }
+  };
+
+  const handleUsePackageSession = async (pkg: CustomerPackage) => {
+    const nextUsed = pkg.usedSessions + 1;
+    setPackages((prev) =>
+      prev.map((p) => (p.id === pkg.id ? { ...p, usedSessions: nextUsed } : p))
+    );
+    pushToast(`Đã trừ 1 buổi gói "${pkg.packageName}"`);
     if (!isLiveSupabase) return;
     const supabase = createClient();
     if (!supabase) return;
     try {
-      await checkoutPosInDb(supabase, cart, snapshotProducts, discountPercent);
+      await usePackageSessionInDb(supabase, pkg.id, nextUsed);
     } catch {
-      pushToast("Lỗi lưu hóa đơn POS.", "error");
+      pushToast("Lỗi cập nhật số buổi gói.", "error");
+    }
+  };
+
+  const handleSettleDebt = async (customer: Customer, payAmount: number) => {
+    setCustomers((prev) =>
+      prev.map((c) =>
+        c.id === customer.id
+          ? { ...c, debtAmount: Math.max(0, (c.debtAmount ?? 0) - payAmount) }
+          : c
+      )
+    );
+    pushToast(`Đã thu nợ cho ${customer.fullName} ✓`);
+    if (!isLiveSupabase) return;
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await settleCustomerDebtInDb(
+        supabase,
+        customer.id,
+        payAmount,
+        customer.debtAmount ?? 0
+      );
+    } catch {
+      pushToast("Lỗi cập nhật công nợ.", "error");
+    }
+  };
+
+  const handleSaveShopSettings = async (settings: ShopSettings) => {
+    setShopSettings(settings);
+    pushToast("Đã lưu cài đặt VietQR & thông tin hóa đơn!");
+    if (!isLiveSupabase) return;
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await saveShopSettingsInDb(supabase, settings);
+    } catch {
+      pushToast("Lỗi lưu cài đặt cửa hàng.", "error");
     }
   };
 
@@ -748,7 +921,17 @@ export default function AppShell() {
               {activeTab === "pos" && (
                 <PosInventoryView
                   products={products}
-                  onCheckout={handleCheckout}
+                  services={services}
+                  rooms={rooms}
+                  customers={customers}
+                  invoices={invoices}
+                  packages={packages}
+                  shopSettings={shopSettings}
+                  onUnifiedCheckout={handleUnifiedCheckout}
+                  onCreatePackage={handleCreatePackage}
+                  onUsePackageSession={handleUsePackageSession}
+                  onSettleDebt={handleSettleDebt}
+                  onSaveShopSettings={handleSaveShopSettings}
                 />
               )}
               {activeTab === "reminders" && (

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BellRing, Check, Copy, Sparkles } from "lucide-react";
+import { BellRing, Check, Copy, Filter, Sparkles } from "lucide-react";
 import { ReminderItem } from "@/types/database";
 
 interface RemindersViewProps {
@@ -14,6 +14,16 @@ export default function RemindersView({
   onUpdateStatus,
 }: RemindersViewProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+
+  const filteredReminders = reminders.filter((item) => {
+    if (statusFilter !== "all" && item.status !== statusFilter) return false;
+    if (fromDate && item.dueDateIso && item.dueDateIso < fromDate) return false;
+    if (toDate && item.dueDateIso && item.dueDateIso > toDate) return false;
+    return true;
+  });
 
   const buildZaloMessage = (item: ReminderItem) =>
     `Chào anh/chị ${item.customerName} ạ 🐾 Gocopet xin nhắc nhẹ bé ${item.petName} sắp ${item.reason.toLowerCase()} (dự kiến ${item.dueDate}). Gocopet gửi tặng riêng mã ${item.promoCode} giảm ${item.discountPercent}% khi đặt lịch trong tuần này ạ. Anh/chị nhắn khung giờ tiện ghé để shop giữ chỗ cho bé nhé!`;
@@ -51,8 +61,38 @@ export default function RemindersView({
         </span>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300">
+          <Filter className="h-4 w-4 text-blue-500" />
+          Lọc nhắc hẹn:
+        </span>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+        >
+          <option value="all">Mọi trạng thái</option>
+          <option value="due">Đến kỳ (Chưa nhắn)</option>
+          <option value="sent">Đã gửi mã Zalo</option>
+          <option value="booked">Đã đặt lịch quay lại</option>
+        </select>
+        <input
+          type="date"
+          value={fromDate}
+          onChange={(e) => setFromDate(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+        />
+        <span className="text-xs text-slate-400">đến</span>
+        <input
+          type="date"
+          value={toDate}
+          onChange={(e) => setToDate(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+        />
+      </div>
+
       <div className="space-y-4">
-        {reminders.map((item) => {
+        {filteredReminders.map((item) => {
           const isCopied = copiedId === item.id;
           return (
             <div

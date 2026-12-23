@@ -3,21 +3,29 @@ import {
   Appointment,
   BoardingRoom,
   Customer,
+  CustomerPackage,
+  InvoiceRecord,
   MedicalRecord,
   Product,
   ReminderItem,
+  ServiceItem,
+  ShopSettings,
   StaffMember,
   StaffRole,
 } from "@/types/database";
 
 export interface GocopetSnapshot {
   staff: StaffMember[];
+  services: ServiceItem[];
   appointments: Appointment[];
   customers: Customer[];
   medicalRecords: MedicalRecord[];
   rooms: BoardingRoom[];
   products: Product[];
   reminders: ReminderItem[];
+  invoices: InvoiceRecord[];
+  packages: CustomerPackage[];
+  shopSettings: ShopSettings;
   currentUserRole: StaffRole;
 }
 
@@ -28,10 +36,24 @@ function formatDateVi(iso?: string | null): string {
   return d.toLocaleDateString("vi-VN");
 }
 
+function toIsoDate(iso?: string | null): string {
+  if (!iso) return new Date().toISOString().slice(0, 10);
+  return iso.slice(0, 10);
+}
+
 function normalizeTimeSlot(timeStr?: string | null): string {
   if (!timeStr) return "08:30";
   return timeStr.slice(0, 5);
 }
+
+export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
+  shopName: "GOCOPET - Phòng khám Thú y & Petshop",
+  phone: "0901 234 567",
+  address: "TP. Hồ Chí Minh",
+  bankCode: "MB",
+  bankAccount: "0901234567",
+  bankOwner: "GOCOPET CLINIC",
+};
 
 /**
  * Tải song song toàn bộ dữ liệu bằng Promise.all để tốc độ phản hồi nhanh nhất
@@ -51,6 +73,10 @@ export async function fetchAllGocopetData(
     staysRes,
     productsRes,
     remindersRes,
+    invoicesRes,
+    invoiceItemsRes,
+    packagesRes,
+    settingsRes,
   ] = await Promise.all([
     supabase
       .from("staff")
@@ -66,7 +92,11 @@ export async function fetchAllGocopetData(
       .select(
         "id, customer_id, name, species, breed, weight_kg, allergies, photo_url"
       ),
-    supabase.from("services").select("id, name, category, price"),
+    supabase
+      .from("services")
+      .select("id, name, category, price, duration_minutes")
+      .eq("is_active", true)
+      .order("name"),
     supabase
       .from("appointments")
       .select(
@@ -102,6 +132,27 @@ export async function fetchAllGocopetData(
         "id, customer_id, pet_id, reason, due_date, promo_code, discount_percent, status"
       )
       .order("due_date"),
+    supabase
+      .from("invoices")
+      .select(
+        "id, invoice_code, customer_id, subtotal, discount_amount, total_amount, payment_method, status, created_at"
+      )
+      .order("created_at", { ascending: false })
+      .limit(100),
+    supabase
+      .from("invoice_items")
+      .select("invoice_id, item_type, item_name, qty, unit_price, line_total"),
+    supabase
+      .from("customer_packages")
+      .select(
+        "id, customer_id, pet_id, package_name, total_sessions, used_sessions, price_paid, expires_at"
+      )
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("shop_settings")
+      .select("shop_name, phone, address, bank_code, bank_account, bank_owner")
+      .eq("id", 1)
+      .maybeSingle(),
   ]);
 
   const rawStaff = staffRes.data ?? [];
@@ -113,6 +164,14 @@ export async function fetchAllGocopetData(
     avatarColor: s.avatar_color ?? "#0284c7",
   }));
 
+  const services: ServiceItem[] = (servicesRes.data ?? []).map((s) => ({
+    id: s.id,
+    name: s.name,
+    category: s.category,
+    price: Number(s.price ?? 0),
+    durationMinutes: Number(s.duration_minutes ?? 30),
+  }));
+
   const matchedStaff = userId
     ? rawStaff.find((s) => s.user_id === userId)
     : undefined;
@@ -120,7 +179,7 @@ export async function fetchAllGocopetData(
     (matchedStaff?.role as StaffRole) ?? "admin";
 
   const staffMap = new Map(staff.map((s) => [s.id, s]));
-  const serviceMap = new Map((servicesRes.data ?? []).map((s) => [s.id, s]));
+  const serviceMap = new Map(services.map((s) => [s.id, s]));
   const rawPets = petsRes.data ?? [];
   const rawCustomers = customersRes.data ?? [];
   const petMap = new Map(rawPets.map((p) => [p.id, p]));
@@ -165,6 +224,7 @@ export async function fetchAllGocopetData(
 
     return {
       id: a.id,
+      appointmentDate: toIsoDate(a.appointment_date),
       timeSlot: normalizeTimeSlot(a.start_time),
       staffId: a.staff_id ?? staff[0]?.id ?? "",
       customerName: cus?.full_name ?? "Khách vãng lai",
@@ -187,6 +247,7 @@ export async function fetchAllGocopetData(
       petName: pet?.name ?? "Thú cưng",
       ownerName: cus?.full_name ?? "",
       visitDate: formatDateVi(m.visit_date),
+      visitDateIso: toIsoDate(m.visit_date),
       type: m.record_type === "surgery" ? "exam" : m.record_type,
       vetName: vet?.fullName ?? "Bác sĩ Gocopet",
       diagnosis: m.diagnosis ?? "",
@@ -241,20 +302,81 @@ export async function fetchAllGocopetData(
       reason: r.reason,
       daysSinceLast: 30,
       dueDate: formatDateVi(r.due_date),
+      dueDateIso: toIsoDate(r.due_date),
       promoCode: r.promo_code ?? "GOCOPET10",
       discountPercent: Number(r.discount_percent ?? 10),
       status: r.status === "dismissed" ? "sent" : r.status,
     };
   });
 
+  const rawItems = invoiceItemsRes.data ?? [];
+  const invoices: InvoiceRecord[] = (invoicesRes.data ?? []).map((inv) => {
+    const cus = inv.customer_id ? customerMap.get(inv.customer_id) : undefined;
+    return {
+      id: inv.id,
+      invoiceCode: inv.invoice_code,
+      customerId: inv.customer_id ?? undefined,
+      customerName: cus?.full_name ?? "Khách lẻ",
+      subtotal: Number(inv.subtotal ?? 0),
+      discountAmount: Number(inv.discount_amount ?? 0),
+      totalAmount: Number(inv.total_amount ?? 0),
+      paymentMethod: inv.payment_method,
+      status: inv.status,
+      createdAt: formatDateVi(inv.created_at),
+      createdDateIso: toIsoDate(inv.created_at),
+      items: rawItems
+        .filter((it) => it.invoice_id === inv.id)
+        .map((it) => ({
+          itemType: it.item_type,
+          itemName: it.item_name,
+          qty: Number(it.qty ?? 1),
+          unitPrice: Number(it.unit_price ?? 0),
+          lineTotal: Number(it.line_total ?? 0),
+        })),
+    };
+  });
+
+  const packages: CustomerPackage[] = (packagesRes.data ?? []).map((pk) => {
+    const cus = customerMap.get(pk.customer_id);
+    const pet = pk.pet_id ? petMap.get(pk.pet_id) : undefined;
+    return {
+      id: pk.id,
+      customerId: pk.customer_id,
+      customerName: cus?.full_name ?? "Khách hàng",
+      petName: pet?.name,
+      packageName: pk.package_name,
+      totalSessions: Number(pk.total_sessions ?? 10),
+      usedSessions: Number(pk.used_sessions ?? 0),
+      pricePaid: Number(pk.price_paid ?? 0),
+      expiresAt: pk.expires_at ? formatDateVi(pk.expires_at) : undefined,
+    };
+  });
+
+  const shopSettings: ShopSettings = settingsRes.data
+    ? {
+        shopName: settingsRes.data.shop_name || DEFAULT_SHOP_SETTINGS.shopName,
+        phone: settingsRes.data.phone || DEFAULT_SHOP_SETTINGS.phone,
+        address: settingsRes.data.address || DEFAULT_SHOP_SETTINGS.address,
+        bankCode: settingsRes.data.bank_code || DEFAULT_SHOP_SETTINGS.bankCode,
+        bankAccount:
+          settingsRes.data.bank_account || DEFAULT_SHOP_SETTINGS.bankAccount,
+        bankOwner:
+          settingsRes.data.bank_owner || DEFAULT_SHOP_SETTINGS.bankOwner,
+      }
+    : DEFAULT_SHOP_SETTINGS;
+
   return {
     staff,
+    services,
     appointments,
     customers,
     medicalRecords,
     rooms,
     products,
     reminders,
+    invoices,
+    packages,
+    shopSettings,
     currentUserRole,
   };
 }
@@ -330,7 +452,7 @@ export async function createMedicalRecordInDb(
     recordType: "exam" | "vaccine" | "deworm" | "spa_note";
     diagnosis: string;
     medicineOrVaccine: string;
-    nextDueDate?: string; // YYYY-MM-DD
+    nextDueDate?: string;
   }
 ) {
   const { error } = await supabase.from("medical_records").insert({
@@ -343,7 +465,6 @@ export async function createMedicalRecordInDb(
   });
   if (error) throw error;
 
-  // Tự động sinh lịch Nhắc hẹn khách cũ khi có ngày tái khám / tái chủng
   if (payload.nextDueDate) {
     const reasonMap: Record<typeof payload.recordType, string> = {
       vaccine: `Nhắc lịch tái chủng: ${payload.medicineOrVaccine || "Vaccine"}`,
@@ -416,13 +537,12 @@ export async function createAppointmentInDb(
     .limit(1)
     .maybeSingle();
 
-  const today = new Date().toISOString().slice(0, 10);
   const { error: apptError } = await supabase.from("appointments").insert({
     customer_id: customerId,
     pet_id: petId,
     staff_id: item.staffId || null,
     service_id: svc?.id ?? null,
-    appointment_date: today,
+    appointment_date: item.appointmentDate || new Date().toISOString().slice(0, 10),
     start_time: item.timeSlot,
     status: "scheduled",
   });
@@ -435,7 +555,7 @@ export async function checkInBoardingRoomInDb(
     roomId: string;
     customerId: string;
     petId: string;
-    expectedCheckOutDate: string; // YYYY-MM-DD
+    expectedCheckOutDate: string;
     feedingNotes: string;
   }
 ) {
@@ -467,7 +587,10 @@ export async function updateBoardingRoomStatusInDb(
   if (nextStatus === "cleaning") {
     await supabase
       .from("boarding_stays")
-      .update({ status: "completed", actual_check_out_at: new Date().toISOString() })
+      .update({
+        status: "completed",
+        actual_check_out_at: new Date().toISOString(),
+      })
       .eq("room_id", roomId)
       .eq("status", "active");
   }
@@ -478,23 +601,31 @@ export async function updateBoardingRoomStatusInDb(
   if (error) throw error;
 }
 
-export async function checkoutPosInDb(
+export interface UnifiedPosLine {
+  id: string;
+  itemType: "service" | "product" | "boarding";
+  refId: string;
+  itemName: string;
+  unitPrice: number;
+  qty: number;
+  currentStock?: number;
+}
+
+export async function checkoutUnifiedPosInDb(
   supabase: SupabaseClient,
-  cart: Record<string, number>,
-  products: Product[],
-  discountPercent: number
-) {
-  const items = Object.entries(cart)
-    .map(([id, qty]) => {
-      const p = products.find((x) => x.id === id);
-      return p ? { product: p, qty } : null;
-    })
-    .filter(Boolean) as { product: Product; qty: number }[];
-
-  if (items.length === 0) return;
-
-  const subtotal = items.reduce((s, i) => s + i.product.sellPrice * i.qty, 0);
-  const discountAmount = Math.round((subtotal * discountPercent) / 100);
+  payload: {
+    lines: UnifiedPosLine[];
+    customerId?: string;
+    discountPercent: number;
+    paymentMethod: "cash" | "transfer" | "card";
+    isDebt: boolean;
+  }
+): Promise<InvoiceRecord> {
+  const subtotal = payload.lines.reduce(
+    (s, i) => s + i.unitPrice * i.qty,
+    0
+  );
+  const discountAmount = Math.round((subtotal * payload.discountPercent) / 100);
   const totalAmount = subtotal - discountAmount;
   const invoiceCode = `HD-${Date.now().toString().slice(-6)}`;
 
@@ -502,43 +633,149 @@ export async function checkoutPosInDb(
     .from("invoices")
     .insert({
       invoice_code: invoiceCode,
+      customer_id: payload.customerId || null,
       subtotal,
       discount_amount: discountAmount,
       total_amount: totalAmount,
-      payment_method: "cash",
-      status: "paid",
+      payment_method: payload.paymentMethod,
+      status: payload.isDebt ? "unpaid" : "paid",
     })
-    .select("id")
+    .select("id, created_at")
     .single();
   if (invError) throw invError;
 
   await supabase.from("invoice_items").insert(
-    items.map(({ product, qty }) => ({
+    payload.lines.map((line) => ({
       invoice_id: invoice.id,
-      item_type: "product",
-      ref_id: product.id,
-      item_name: product.name,
-      qty,
-      unit_price: product.sellPrice,
-      line_total: product.sellPrice * qty,
+      item_type: line.itemType,
+      ref_id: line.refId,
+      item_name: line.itemName,
+      qty: line.qty,
+      unit_price: line.unitPrice,
+      line_total: line.unitPrice * line.qty,
     }))
   );
 
+  // Trừ tồn kho các dòng là sản phẩm
+  const productLines = payload.lines.filter((l) => l.itemType === "product");
   await Promise.all(
-    items.map(({ product, qty }) =>
+    productLines.map((line) =>
       Promise.all([
         supabase
           .from("products")
-          .update({ stock_qty: Math.max(0, product.stockQty - qty) })
-          .eq("id", product.id),
+          .update({
+            stock_qty: Math.max(0, (line.currentStock ?? 0) - line.qty),
+          })
+          .eq("id", line.refId),
         supabase.from("inventory_logs").insert({
-          product_id: product.id,
-          change_qty: -qty,
+          product_id: line.refId,
+          change_qty: -line.qty,
           reason: `Bán hàng POS (${invoiceCode})`,
         }),
       ])
     )
   );
+
+  // Cộng công nợ nếu khách ghi nợ
+  if (payload.isDebt && payload.customerId) {
+    const { data: cus } = await supabase
+      .from("customers")
+      .select("debt_amount")
+      .eq("id", payload.customerId)
+      .maybeSingle();
+    const currentDebt = Number(cus?.debt_amount ?? 0);
+    await supabase
+      .from("customers")
+      .update({ debt_amount: currentDebt + totalAmount })
+      .eq("id", payload.customerId);
+  }
+
+  return {
+    id: invoice.id,
+    invoiceCode,
+    customerId: payload.customerId,
+    customerName: "Khách hàng",
+    subtotal,
+    discountAmount,
+    totalAmount,
+    paymentMethod: payload.paymentMethod,
+    status: payload.isDebt ? "unpaid" : "paid",
+    createdAt: formatDateVi(invoice.created_at),
+    createdDateIso: toIsoDate(invoice.created_at),
+    items: payload.lines.map((l) => ({
+      itemType: l.itemType,
+      itemName: l.itemName,
+      qty: l.qty,
+      unitPrice: l.unitPrice,
+      lineTotal: l.unitPrice * l.qty,
+    })),
+  };
+}
+
+export async function createCustomerPackageInDb(
+  supabase: SupabaseClient,
+  payload: {
+    customerId: string;
+    petId?: string;
+    packageName: string;
+    totalSessions: number;
+    pricePaid: number;
+    expiresAt?: string;
+  }
+) {
+  const { error } = await supabase.from("customer_packages").insert({
+    customer_id: payload.customerId,
+    pet_id: payload.petId || null,
+    package_name: payload.packageName.trim(),
+    total_sessions: payload.totalSessions,
+    used_sessions: 0,
+    price_paid: payload.pricePaid,
+    expires_at: payload.expiresAt || null,
+  });
+  if (error) throw error;
+}
+
+export async function usePackageSessionInDb(
+  supabase: SupabaseClient,
+  packageId: string,
+  nextUsed: number
+) {
+  const { error } = await supabase
+    .from("customer_packages")
+    .update({ used_sessions: nextUsed })
+    .eq("id", packageId);
+  if (error) throw error;
+}
+
+export async function settleCustomerDebtInDb(
+  supabase: SupabaseClient,
+  customerId: string,
+  payAmount: number,
+  currentDebt: number
+) {
+  const nextDebt = Math.max(0, currentDebt - payAmount);
+  const { error } = await supabase
+    .from("customers")
+    .update({ debt_amount: nextDebt })
+    .eq("id", customerId);
+  if (error) throw error;
+}
+
+export async function saveShopSettingsInDb(
+  supabase: SupabaseClient,
+  settings: ShopSettings
+) {
+  const { error } = await supabase.from("shop_settings").upsert({
+    id: 1,
+    shop_name: settings.shopName,
+    phone: settings.phone,
+    address: settings.address,
+    bank_code: settings.bankCode,
+    bank_account: settings.bankAccount,
+    bank_owner: settings.bankOwner,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw error;
 }
 
 export async function updateReminderStatusInDb(
