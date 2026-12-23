@@ -1,0 +1,364 @@
+"use client";
+
+import { useState } from "react";
+import {
+  CheckCircle2,
+  ClipboardList,
+  Download,
+  Filter,
+  Printer,
+  Receipt,
+} from "lucide-react";
+import { InvoiceRecord, ShopSettings } from "@/types/database";
+import { formatVnd } from "@/data/mockData";
+import { SpringModal } from "@/components/ui/MotionPrimitives";
+
+interface InvoicesViewProps {
+  invoices: InvoiceRecord[];
+  shopSettings: ShopSettings;
+  onConvertOrderToInvoice: (invoiceId: string) => Promise<void>;
+}
+
+const SERVICE_TAG_LABEL: Record<InvoiceRecord["serviceTag"], string> = {
+  retail: "Mua hàng",
+  medical: "Khám bệnh",
+  surgery: "Đặt lịch mổ",
+  delivery: "Đặt giao hàng",
+};
+
+export default function InvoicesView({
+  invoices,
+  shopSettings,
+  onConvertOrderToInvoice,
+}: InvoicesViewProps) {
+  const [docFilter, setDocFilter] = useState<"all" | "invoice" | "order">("all");
+  const [tagFilter, setTagFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [search, setSearch] = useState("");
+
+  const [printInvoice, setPrintInvoice] = useState<InvoiceRecord | null>(null);
+  const [printSize, setPrintSize] = useState<"k80" | "a5">("k80");
+
+  const filtered = invoices.filter((inv) => {
+    if (docFilter !== "all" && inv.docType !== docFilter) return false;
+    if (tagFilter !== "all" && inv.serviceTag !== tagFilter) return false;
+    if (statusFilter !== "all" && inv.status !== statusFilter) return false;
+    if (fromDate && inv.createdDateIso < fromDate) return false;
+    if (toDate && inv.createdDateIso > toDate) return false;
+    if (
+      search &&
+      !inv.invoiceCode.toLowerCase().includes(search.toLowerCase()) &&
+      !inv.customerName.toLowerCase().includes(search.toLowerCase())
+    )
+      return false;
+    return true;
+  });
+
+  const exportCsv = () => {
+    const headers = [
+      "Mã đơn",
+      "Loại",
+      "Tag",
+      "Ngày",
+      "Khách hàng",
+      "Tổng tiền",
+      "Thanh toán",
+      "Trạng thái",
+    ];
+    const rows = filtered.map((i) => [
+      i.invoiceCode,
+      i.docType === "order" ? "Đơn đặt hàng" : "Hóa đơn",
+      SERVICE_TAG_LABEL[i.serviceTag],
+      i.createdAt,
+      i.customerName,
+      i.totalAmount,
+      i.paymentMethod,
+      i.status === "paid" ? "Đã thanh toán" : "Chưa thanh toán",
+    ]);
+    const csv = [headers, ...rows]
+      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+      .join("\r\n");
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `gocopet-hoa-don-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+            Hóa đơn & Đơn đặt hàng / Lịch mổ
+          </h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Quản lý riêng hóa đơn đã xuất và các đơn khách đặt giao hàng hoặc
+            đặt lịch phẫu thuật.
+          </p>
+        </div>
+        <button
+          onClick={exportCsv}
+          className="btn-press inline-flex items-center justify-center gap-1.5 self-start rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+        >
+          <Download className="h-4 w-4 text-emerald-600" />
+          Xuất Excel
+        </button>
+      </div>
+
+      {/* Bộ lọc gọn gàng cho cả Mobile & Desktop */}
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+          {[
+            { id: "all", label: `Tất cả (${invoices.length})` },
+            {
+              id: "invoice",
+              label: `Hóa đơn (${invoices.filter((i) => i.docType === "invoice").length})`,
+            },
+            {
+              id: "order",
+              label: `Đơn đặt / Lịch mổ (${invoices.filter((i) => i.docType === "order").length})`,
+            },
+          ].map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setDocFilter(t.id as typeof docFilter)}
+              className={`shrink-0 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                docFilter === t.id
+                  ? "bg-blue-600 text-white"
+                  : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Tìm mã đơn, tên khách..."
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+          <select
+            value={tagFilter}
+            onChange={(e) => setTagFilter(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          >
+            <option value="all">Mọi phân loại</option>
+            <option value="retail">Mua hàng</option>
+            <option value="medical">Khám bệnh</option>
+            <option value="delivery">Đặt giao hàng</option>
+            <option value="surgery">Đặt lịch mổ</option>
+          </select>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          >
+            <option value="all">Mọi trạng thái</option>
+            <option value="paid">Đã thanh toán</option>
+            <option value="unpaid">Chưa thanh toán / Nợ</option>
+          </select>
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+        </div>
+      </div>
+
+      {/* Danh sách đơn */}
+      <div className="space-y-3">
+        {filtered.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500 dark:border-slate-700">
+            Chưa có hóa đơn / đơn đặt hàng nào khớp bộ lọc.
+          </div>
+        ) : (
+          filtered.map((inv) => (
+            <div
+              key={inv.id}
+              className="card-interactive flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-900"
+            >
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 font-bold text-slate-900 dark:text-white">
+                    {inv.docType === "order" ? (
+                      <ClipboardList className="h-4 w-4 text-amber-500" />
+                    ) : (
+                      <Receipt className="h-4 w-4 text-blue-500" />
+                    )}
+                    {inv.invoiceCode}
+                  </span>
+                  <span className="whitespace-nowrap rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                    {SERVICE_TAG_LABEL[inv.serviceTag]}
+                  </span>
+                  <span
+                    className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                      inv.status === "paid"
+                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                        : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                    }`}
+                  >
+                    {inv.status === "paid"
+                      ? "Đã thanh toán"
+                      : inv.docType === "order"
+                      ? "Đơn đặt chờ xử lý"
+                      : "Ghi nợ"}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {inv.createdAt} • <strong>{inv.customerName}</strong>
+                </p>
+                <p className="truncate text-xs text-slate-600 dark:text-slate-300">
+                  {inv.items.map((i) => `${i.itemName} (x${i.qty})`).join(" • ")}
+                </p>
+                {inv.notes && (
+                  <p className="text-[11px] italic text-slate-500">
+                    Ghi chú: {inv.notes}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
+                <span className="whitespace-nowrap text-base font-extrabold text-blue-600 dark:text-blue-400">
+                  {formatVnd(inv.totalAmount)}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {inv.docType === "order" && (
+                    <button
+                      onClick={() => onConvertOrderToInvoice(inv.id)}
+                      className="btn-press inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Chuyển Hóa đơn
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setPrintInvoice(inv)}
+                    className="btn-press inline-flex items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    In bill
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Modal In Hóa đơn K80 / A5 */}
+      <SpringModal
+        open={Boolean(printInvoice)}
+        onClose={() => setPrintInvoice(null)}
+        title="Xem trước & In Hóa đơn"
+      >
+        {printInvoice && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex rounded-xl border border-slate-200 p-1 dark:border-slate-700">
+                <button
+                  onClick={() => setPrintSize("k80")}
+                  className={`rounded-lg px-3 py-1 text-xs font-semibold ${
+                    printSize === "k80"
+                      ? "bg-blue-600 text-white"
+                      : "text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  Khổ K80
+                </button>
+                <button
+                  onClick={() => setPrintSize("a5")}
+                  className={`rounded-lg px-3 py-1 text-xs font-semibold ${
+                    printSize === "a5"
+                      ? "bg-blue-600 text-white"
+                      : "text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  Khổ A5
+                </button>
+              </div>
+              <button
+                onClick={() => window.print()}
+                className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                <Printer className="h-4 w-4" />
+                In ngay
+              </button>
+            </div>
+
+            <div
+              id="gocopet-print-receipt"
+              className={`mx-auto rounded-xl border border-slate-200 bg-white p-5 text-slate-900 ${
+                printSize === "k80" ? "max-w-[320px] text-xs" : "w-full text-sm"
+              }`}
+            >
+              <div className="border-b border-dashed border-slate-300 pb-3 text-center">
+                <p className="font-extrabold uppercase">
+                  {shopSettings.shopName}
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  {shopSettings.address} • {shopSettings.phone}
+                </p>
+                <p className="mt-2 font-bold">
+                  {printInvoice.docType === "order"
+                    ? "PHIẾU ĐẶT HÀNG / ĐẶT LỊCH"
+                    : "HÓA ĐƠN THANH TOÁN"}{" "}
+                  ({printInvoice.invoiceCode})
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Ngày: {printInvoice.createdAt} • Khách:{" "}
+                  {printInvoice.customerName}
+                </p>
+              </div>
+              <div className="my-3 space-y-1.5 border-b border-dashed border-slate-300 pb-3">
+                {printInvoice.items.map((it, idx) => (
+                  <div key={idx} className="flex justify-between gap-2">
+                    <span>
+                      {it.itemName} (x{it.qty})
+                    </span>
+                    <span className="whitespace-nowrap font-semibold">
+                      {formatVnd(it.lineTotal)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-1">
+                <div className="flex justify-between">
+                  <span>Tạm tính:</span>
+                  <span>{formatVnd(printInvoice.subtotal)}</span>
+                </div>
+                {printInvoice.discountAmount > 0 && (
+                  <div className="flex justify-between">
+                    <span>Giảm giá:</span>
+                    <span>-{formatVnd(printInvoice.discountAmount)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-base font-extrabold">
+                  <span>TỔNG CỘNG:</span>
+                  <span>{formatVnd(printInvoice.totalAmount)}</span>
+                </div>
+              </div>
+              <p className="mt-4 text-center text-[11px] italic text-slate-500">
+                Cảm ơn quý khách & chúc các bé luôn khỏe mạnh! 🐾
+              </p>
+            </div>
+          </div>
+        )}
+      </SpringModal>
+    </div>
+  );
+}

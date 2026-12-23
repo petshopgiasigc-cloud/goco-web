@@ -86,6 +86,15 @@ body {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
+/* Thanh lọc cuộn ngang mượt trên điện thoại, ẩn thanh cuộn xấu */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 /* Chế độ in hóa đơn K80 / A5: ẩn toàn bộ giao diện ngoài khung hóa đơn */
 @media print {
   body * {

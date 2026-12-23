@@ -13,6 +13,7 @@ import {
   ReminderItem,
   ServiceItem,
   ShopSettings,
+  SpaStyleItem,
   StaffMember,
   StaffRole,
   Supplier,
@@ -33,6 +34,7 @@ export interface GocopetSnapshot {
   reminders: ReminderItem[];
   invoices: InvoiceRecord[];
   packages: CustomerPackage[];
+  spaStyles: SpaStyleItem[];
   shopSettings: ShopSettings;
   currentUserRole: StaffRole;
 }
@@ -89,6 +91,7 @@ export async function fetchAllGocopetData(
     batchesRes,
     invLogsRes,
     cashflowRes,
+    spaStylesRes,
   ] = await Promise.all([
     supabase
       .from("staff")
@@ -114,7 +117,7 @@ export async function fetchAllGocopetData(
     supabase
       .from("appointments")
       .select(
-        "id, customer_id, pet_id, staff_id, service_id, appointment_date, start_time, status"
+        "id, customer_id, pet_id, staff_id, service_id, appointment_date, start_time, status, map_link, pickup_address"
       )
       .order("start_time"),
     supabase
@@ -149,7 +152,7 @@ export async function fetchAllGocopetData(
     supabase
       .from("invoices")
       .select(
-        "id, invoice_code, customer_id, subtotal, discount_amount, total_amount, payment_method, status, created_at"
+        "id, invoice_code, customer_id, doc_type, service_tag, notes, subtotal, discount_amount, total_amount, payment_method, status, created_at"
       )
       .order("created_at", { ascending: false })
       .limit(100),
@@ -185,6 +188,12 @@ export async function fetchAllGocopetData(
       .select("id, entry_type, category, amount, description, entry_date")
       .order("entry_date", { ascending: false })
       .limit(200),
+    supabase
+      .from("spa_styles")
+      .select(
+        "id, breed, style_name, description, estimated_price, duration_minutes, image_url, is_3d"
+      )
+      .order("created_at", { ascending: false }),
   ]);
 
   const rawStaff = staffRes.data ?? [];
@@ -268,6 +277,8 @@ export async function fetchAllGocopetData(
       serviceName: svc?.name ?? "Khám tổng quát",
       category: cat,
       status,
+      mapLink: a.map_link ?? undefined,
+      pickupAddress: a.pickup_address ?? undefined,
     };
   });
 
@@ -392,6 +403,14 @@ export async function fetchAllGocopetData(
       invoiceCode: inv.invoice_code,
       customerId: inv.customer_id ?? undefined,
       customerName: cus?.full_name ?? "Khách lẻ",
+      docType: inv.doc_type === "order" ? "order" : "invoice",
+      serviceTag:
+        inv.service_tag === "medical" ||
+        inv.service_tag === "surgery" ||
+        inv.service_tag === "delivery"
+          ? inv.service_tag
+          : "retail",
+      notes: inv.notes ?? undefined,
       subtotal: Number(inv.subtotal ?? 0),
       discountAmount: Number(inv.discount_amount ?? 0),
       totalAmount: Number(inv.total_amount ?? 0),
@@ -440,6 +459,17 @@ export async function fetchAllGocopetData(
       }
     : DEFAULT_SHOP_SETTINGS;
 
+  const spaStyles: SpaStyleItem[] = (spaStylesRes.data ?? []).map((s) => ({
+    id: s.id,
+    breed: s.breed,
+    styleName: s.style_name,
+    description: s.description ?? "",
+    estimatedPrice: Number(s.estimated_price ?? 300000),
+    durationMinutes: Number(s.duration_minutes ?? 60),
+    imageUrl: s.image_url,
+    is3d: Boolean(s.is_3d),
+  }));
+
   return {
     staff,
     services,
@@ -455,6 +485,7 @@ export async function fetchAllGocopetData(
     reminders,
     invoices,
     packages,
+    spaStyles,
     shopSettings,
     currentUserRole,
   };
@@ -621,9 +652,12 @@ export async function createAppointmentInDb(
     pet_id: petId,
     staff_id: item.staffId || null,
     service_id: svc?.id ?? null,
-    appointment_date: item.appointmentDate || new Date().toISOString().slice(0, 10),
+    appointment_date:
+      item.appointmentDate || new Date().toISOString().slice(0, 10),
     start_time: item.timeSlot,
     status: "scheduled",
+    map_link: item.mapLink?.trim() || null,
+    pickup_address: item.pickupAddress?.trim() || null,
   });
   if (apptError) throw apptError;
 }
@@ -695,6 +729,9 @@ export async function checkoutUnifiedPosInDb(
   payload: {
     lines: UnifiedPosLine[];
     customerId?: string;
+    docType: "invoice" | "order";
+    serviceTag: "retail" | "medical" | "surgery" | "delivery";
+    notes?: string;
     discountPercent: number;
     paymentMethod: "cash" | "transfer" | "card";
     isDebt: boolean;
@@ -706,18 +743,22 @@ export async function checkoutUnifiedPosInDb(
   );
   const discountAmount = Math.round((subtotal * payload.discountPercent) / 100);
   const totalAmount = subtotal - discountAmount;
-  const invoiceCode = `HD-${Date.now().toString().slice(-6)}`;
+  const prefix = payload.docType === "order" ? "DH" : "HD";
+  const invoiceCode = `${prefix}-${Date.now().toString().slice(-6)}`;
 
   const { data: invoice, error: invError } = await supabase
     .from("invoices")
     .insert({
       invoice_code: invoiceCode,
       customer_id: payload.customerId || null,
+      doc_type: payload.docType,
+      service_tag: payload.serviceTag,
+      notes: payload.notes?.trim() || null,
       subtotal,
       discount_amount: discountAmount,
       total_amount: totalAmount,
       payment_method: payload.paymentMethod,
-      status: payload.isDebt ? "unpaid" : "paid",
+      status: payload.isDebt || payload.docType === "order" ? "unpaid" : "paid",
     })
     .select("id, created_at")
     .single();
@@ -735,25 +776,27 @@ export async function checkoutUnifiedPosInDb(
     }))
   );
 
-  // Trừ tồn kho các dòng là sản phẩm
-  const productLines = payload.lines.filter((l) => l.itemType === "product");
-  await Promise.all(
-    productLines.map((line) =>
-      Promise.all([
-        supabase
-          .from("products")
-          .update({
-            stock_qty: Math.max(0, (line.currentStock ?? 0) - line.qty),
-          })
-          .eq("id", line.refId),
-        supabase.from("inventory_logs").insert({
-          product_id: line.refId,
-          change_qty: -line.qty,
-          reason: `Bán hàng POS (${invoiceCode})`,
-        }),
-      ])
-    )
-  );
+  // Trừ tồn kho các dòng là sản phẩm khi xuất hóa đơn ngay
+  if (payload.docType === "invoice") {
+    const productLines = payload.lines.filter((l) => l.itemType === "product");
+    await Promise.all(
+      productLines.map((line) =>
+        Promise.all([
+          supabase
+            .from("products")
+            .update({
+              stock_qty: Math.max(0, (line.currentStock ?? 0) - line.qty),
+            })
+            .eq("id", line.refId),
+          supabase.from("inventory_logs").insert({
+            product_id: line.refId,
+            change_qty: -line.qty,
+            reason: `Bán hàng POS (${invoiceCode})`,
+          }),
+        ])
+      )
+    );
+  }
 
   // Cộng công nợ nếu khách ghi nợ
   if (payload.isDebt && payload.customerId) {
@@ -774,11 +817,14 @@ export async function checkoutUnifiedPosInDb(
     invoiceCode,
     customerId: payload.customerId,
     customerName: "Khách hàng",
+    docType: payload.docType,
+    serviceTag: payload.serviceTag,
+    notes: payload.notes,
     subtotal,
     discountAmount,
     totalAmount,
     paymentMethod: payload.paymentMethod,
-    status: payload.isDebt ? "unpaid" : "paid",
+    status: payload.isDebt || payload.docType === "order" ? "unpaid" : "paid",
     createdAt: formatDateVi(invoice.created_at),
     createdDateIso: toIsoDate(invoice.created_at),
     items: payload.lines.map((l) => ({
@@ -789,6 +835,158 @@ export async function checkoutUnifiedPosInDb(
       lineTotal: l.unitPrice * l.qty,
     })),
   };
+}
+
+export async function convertOrderToInvoiceInDb(
+  supabase: SupabaseClient,
+  invoiceId: string
+) {
+  const { error } = await supabase
+    .from("invoices")
+    .update({ doc_type: "invoice", status: "paid" })
+    .eq("id", invoiceId);
+  if (error) throw error;
+}
+
+export async function saveServiceInDb(
+  supabase: SupabaseClient,
+  payload: {
+    id?: string;
+    name: string;
+    category: "clinic" | "vaccine" | "injection" | "spa" | "boarding";
+    price: number;
+    durationMinutes: number;
+  }
+) {
+  if (payload.id) {
+    const { error } = await supabase
+      .from("services")
+      .update({
+        name: payload.name.trim(),
+        category: payload.category,
+        price: payload.price,
+        duration_minutes: payload.durationMinutes,
+      })
+      .eq("id", payload.id);
+    if (error) throw error;
+    return;
+  }
+  const { error } = await supabase.from("services").insert({
+    name: payload.name.trim(),
+    category: payload.category,
+    price: payload.price,
+    duration_minutes: payload.durationMinutes,
+  });
+  if (error) throw error;
+}
+
+export async function deleteServiceInDb(
+  supabase: SupabaseClient,
+  serviceId: string
+) {
+  const { error } = await supabase
+    .from("services")
+    .update({ is_active: false })
+    .eq("id", serviceId);
+  if (error) throw error;
+}
+
+export async function createMultiItemImportInDb(
+  supabase: SupabaseClient,
+  payload: {
+    supplierId?: string;
+    notes?: string;
+    items: {
+      productId: string;
+      currentStock: number;
+      qty: number;
+      costPrice: number;
+      batchCode: string;
+      expiryDate?: string;
+    }[];
+  }
+) {
+  const orderCode = `PN-${Date.now().toString().slice(-6)}`;
+  const totalCost = payload.items.reduce(
+    (s, it) => s + it.qty * it.costPrice,
+    0
+  );
+
+  const { data: po, error: poErr } = await supabase
+    .from("purchase_orders")
+    .insert({
+      order_code: orderCode,
+      supplier_id: payload.supplierId || null,
+      total_cost: totalCost,
+      notes: payload.notes?.trim() || null,
+    })
+    .select("id")
+    .single();
+  if (poErr) throw poErr;
+
+  await Promise.all(
+    payload.items.map((it) =>
+      Promise.all([
+        supabase.from("product_batches").insert({
+          product_id: it.productId,
+          purchase_order_id: po.id,
+          batch_code: it.batchCode.trim() || orderCode,
+          expiry_date: it.expiryDate || null,
+          qty_remaining: it.qty,
+          cost_price: it.costPrice,
+        }),
+        supabase
+          .from("products")
+          .update({
+            stock_qty: it.currentStock + it.qty,
+            cost_price: it.costPrice,
+          })
+          .eq("id", it.productId),
+        supabase.from("inventory_logs").insert({
+          product_id: it.productId,
+          change_qty: it.qty,
+          reason: `Nhập hàng ${orderCode}${
+            it.expiryDate ? ` (HSD: ${it.expiryDate})` : ""
+          }`,
+        }),
+      ])
+    )
+  );
+}
+
+export async function createSpaStyleInDb(
+  supabase: SupabaseClient,
+  payload: {
+    breed: string;
+    styleName: string;
+    description: string;
+    estimatedPrice: number;
+    durationMinutes: number;
+    imageUrl: string;
+    is3d: boolean;
+  }
+) {
+  const { error } = await supabase.from("spa_styles").insert({
+    breed: payload.breed.trim(),
+    style_name: payload.styleName.trim(),
+    description: payload.description.trim() || null,
+    estimated_price: payload.estimatedPrice,
+    duration_minutes: payload.durationMinutes,
+    image_url: payload.imageUrl,
+    is_3d: payload.is3d,
+  });
+  if (error) throw error;
+}
+
+export async function deleteSpaStyleInDb(
+  supabase: SupabaseClient,
+  styleId: string
+) {
+  const { error } = await supabase
+    .from("spa_styles")
+    .delete()
+    .eq("id", styleId);
+  if (error) throw error;
 }
 
 export async function createCustomerPackageInDb(

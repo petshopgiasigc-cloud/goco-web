@@ -61,15 +61,11 @@ export default function RemindersView({
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300">
-          <Filter className="h-4 w-4 text-blue-500" />
-          Lọc nhắc hẹn:
-        </span>
+      <div className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-900">
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
         >
           <option value="all">Mọi trạng thái</option>
           <option value="due">Đến kỳ (Chưa nhắn)</option>
@@ -80,14 +76,13 @@ export default function RemindersView({
           type="date"
           value={fromDate}
           onChange={(e) => setFromDate(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
         />
-        <span className="text-xs text-slate-400">đến</span>
         <input
           type="date"
           value={toDate}
           onChange={(e) => setToDate(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
         />
       </div>
 

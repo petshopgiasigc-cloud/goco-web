@@ -13,7 +13,7 @@ export interface StaffMember {
 export interface ServiceItem {
   id: string;
   name: string;
-  category: "clinic" | "vaccine" | "spa" | "boarding";
+  category: "clinic" | "vaccine" | "injection" | "spa" | "boarding";
   price: number;
   durationMinutes: number;
 }
@@ -56,6 +56,8 @@ export interface Appointment {
   serviceName: string;
   category: "clinic" | "vaccine" | "spa";
   status: "scheduled" | "checked_in" | "completed";
+  mapLink?: string;
+  pickupAddress?: string;
 }
 
 export interface MedicalRecord {
@@ -146,6 +148,9 @@ export interface InvoiceRecord {
   invoiceCode: string;
   customerName: string;
   customerId?: string;
+  docType: "invoice" | "order";
+  serviceTag: "retail" | "medical" | "surgery" | "delivery";
+  notes?: string;
   subtotal: number;
   discountAmount: number;
   totalAmount: number;
@@ -160,6 +165,17 @@ export interface InvoiceRecord {
     unitPrice: number;
     lineTotal: number;
   }[];
+}
+
+export interface SpaStyleItem {
+  id: string;
+  breed: string;
+  styleName: string;
+  description: string;
+  estimatedPrice: number;
+  durationMinutes: number;
+  imageUrl: string;
+  is3d: boolean;
 }
 
 export interface CustomerPackage {

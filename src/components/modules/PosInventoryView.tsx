@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import {
+  AlertCircle,
   Barcode,
+  CheckCircle2,
+  ClipboardList,
   CreditCard,
-  Filter,
-  Gift,
-  History,
+  FileHeart,
   Minus,
   Plus,
   Printer,
@@ -14,17 +15,20 @@ import {
   Receipt,
   Settings,
   ShoppingBag,
+  ShoppingCart,
+  Stethoscope,
   Trash2,
+  User,
   Wallet,
 } from "lucide-react";
 import {
   BoardingRoom,
   Customer,
-  CustomerPackage,
   InvoiceRecord,
   Product,
   ServiceItem,
   ShopSettings,
+  StaffMember,
 } from "@/types/database";
 import { UnifiedPosLine } from "@/lib/gocopetService";
 import { formatVnd } from "@/data/mockData";
@@ -35,25 +39,26 @@ interface PosInventoryViewProps {
   services: ServiceItem[];
   rooms: BoardingRoom[];
   customers: Customer[];
-  invoices: InvoiceRecord[];
-  packages: CustomerPackage[];
+  staff: StaffMember[];
   shopSettings: ShopSettings;
   onUnifiedCheckout: (payload: {
     lines: UnifiedPosLine[];
     customerId?: string;
+    docType: "invoice" | "order";
+    serviceTag: "retail" | "medical" | "surgery" | "delivery";
+    notes?: string;
     discountPercent: number;
     paymentMethod: "cash" | "transfer" | "card";
     isDebt: boolean;
+    medicalRecord?: {
+      petId: string;
+      vetId: string;
+      recordType: "exam" | "vaccine" | "deworm" | "spa_note";
+      diagnosis: string;
+      medicineOrVaccine: string;
+      nextDueDate: string;
+    };
   }) => Promise<InvoiceRecord | null>;
-  onCreatePackage: (payload: {
-    customerId: string;
-    petId?: string;
-    packageName: string;
-    totalSessions: number;
-    pricePaid: number;
-    expiresAt?: string;
-  }) => Promise<void>;
-  onUsePackageSession: (pkg: CustomerPackage) => Promise<void>;
   onSettleDebt: (customer: Customer, payAmount: number) => Promise<void>;
   onSaveShopSettings: (settings: ShopSettings) => Promise<void>;
 }
@@ -63,56 +68,72 @@ export default function PosInventoryView({
   services,
   rooms,
   customers,
-  invoices,
-  packages,
+  staff,
   shopSettings,
   onUnifiedCheckout,
-  onCreatePackage,
-  onUsePackageSession,
   onSettleDebt,
   onSaveShopSettings,
 }: PosInventoryViewProps) {
-  const [subTab, setSubTab] = useState<"pos" | "invoices" | "combos">("pos");
+  // Đầu trang cố định: Khách hàng + Tag Hóa đơn/Đặt hàng + Tag Mua hàng/Khám bệnh
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [docType, setDocType] = useState<"invoice" | "order">("invoice");
+  const [serviceTag, setServiceTag] = useState<
+    "retail" | "medical" | "surgery" | "delivery"
+  >("retail");
 
-  // POS Catalog filters
-  const [catalogType, setCatalogType] = useState<
-    "all" | "product" | "service" | "boarding"
+  // Phần giữa: Danh mục hàng hóa & dịch vụ
+  const [activeCat, setActiveCat] = useState<
+    "all" | "spa" | "clinic" | "injection" | "goods" | "boarding"
   >("all");
-  const [productCatFilter, setProductCatFilter] = useState<string>("all");
+  const [goodsSubFilter, setGoodsSubFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [barcodeInput, setBarcodeInput] = useState("");
 
-  // Cart & Checkout
+  // Giỏ hàng
   const [lines, setLines] = useState<UnifiedPosLine[]>([]);
-  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [cartModalOpen, setCartModalOpen] = useState(false);
+  const [checkoutStep, setCheckoutStep] = useState<1 | 2>(1);
+
+  // Thanh toán & Bệnh án
   const [discountPercent, setDiscountPercent] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<
     "cash" | "transfer" | "card"
   >("cash");
   const [isDebt, setIsDebt] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [orderNotes, setOrderNotes] = useState("");
 
-  // Invoice Print Modal
+  // Form Bệnh án khi chọn Khám bệnh / có dịch vụ khám
+  const [saveMedical, setSaveMedical] = useState(true);
+  const [medPetId, setMedPetId] = useState("");
+  const [medVetId, setMedVetId] = useState(staff[0]?.id ?? "");
+  const [medDiagnosis, setMedDiagnosis] = useState("");
+  const [medMedicine, setMedMedicine] = useState("");
+  const [medNextDue, setMedNextDue] = useState("");
+
+  const [submitting, setSubmitting] = useState(false);
   const [printInvoice, setPrintInvoice] = useState<InvoiceRecord | null>(null);
   const [printSize, setPrintSize] = useState<"k80" | "a5">("k80");
 
-  // Invoice History Filters
-  const [invFromDate, setInvFromDate] = useState("");
-  const [invToDate, setInvToDate] = useState("");
-  const [invMethodFilter, setInvMethodFilter] = useState("all");
-  const [invStatusFilter, setInvStatusFilter] = useState("all");
-
-  // Shop Settings Modal (VietQR & Receipt)
+  // Cài đặt VietQR
   const [openSettingsModal, setOpenSettingsModal] = useState(false);
   const [draftSettings, setDraftSettings] =
     useState<ShopSettings>(shopSettings);
 
-  // New Combo Package Modal
-  const [openPkgModal, setOpenPkgModal] = useState(false);
-  const [pkgCustomerId, setPkgCustomerId] = useState(customers[0]?.id ?? "");
-  const [pkgName, setPkgName] = useState("Gói 10 buổi tắm Spa tiết kiệm");
-  const [pkgSessions, setPkgSessions] = useState("10");
-  const [pkgPrice, setPkgPrice] = useState("1500000");
+  const selectedCustomer = customers.find((c) => c.id === selectedCustomerId);
+  const hasMedicalItemsInCart =
+    serviceTag === "medical" ||
+    serviceTag === "surgery" ||
+    lines.some(
+      (l) =>
+        l.itemType === "service" &&
+        services.some(
+          (s) =>
+            s.id === l.refId &&
+            (s.category === "clinic" ||
+              s.category === "vaccine" ||
+              s.category === "injection")
+        )
+    );
 
   const addLine = (newLine: Omit<UnifiedPosLine, "qty">) => {
     setLines((prev) => {
@@ -153,7 +174,6 @@ export default function PosInventoryView({
     );
   };
 
-  // Quét mã vạch USB / Gõ mã SKU rồi Enter
   const handleBarcodeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const code = barcodeInput.trim().toLowerCase();
@@ -175,11 +195,14 @@ export default function PosInventoryView({
     }
   };
 
+  const totalQty = lines.reduce((s, l) => s + l.qty, 0);
   const subtotal = lines.reduce((s, l) => s + l.unitPrice * l.qty, 0);
   const discountAmount = Math.round((subtotal * discountPercent) / 100);
   const total = subtotal - discountAmount;
 
-  const qrMemo = encodeURIComponent(`GOCOPET ${Date.now().toString().slice(-4)}`);
+  const qrMemo = encodeURIComponent(
+    `GOCOPET ${Date.now().toString().slice(-4)}`
+  );
   const vietQrUrl =
     shopSettings.bankAccount && total > 0
       ? `https://img.vietqr.io/image/${shopSettings.bankCode}-${shopSettings.bankAccount}-compact2.png?amount=${total}&addInfo=${qrMemo}&accountName=${encodeURIComponent(
@@ -187,26 +210,64 @@ export default function PosInventoryView({
         )}`
       : null;
 
-  const handleCheckout = async () => {
+  const openCartFlow = (startStep: 1 | 2) => {
+    if (selectedCustomer && selectedCustomer.pets.length > 0 && !medPetId) {
+      setMedPetId(selectedCustomer.pets[0].id);
+    }
+    setCheckoutStep(startStep);
+    setCartModalOpen(true);
+  };
+
+  const handleConfirmCheckout = async () => {
     if (lines.length === 0) return;
     if (isDebt && !selectedCustomerId) return;
     setSubmitting(true);
     try {
+      const targetPetId = medPetId || selectedCustomer?.pets[0]?.id;
+      const shouldSaveMedical =
+        hasMedicalItemsInCart &&
+        saveMedical &&
+        Boolean(selectedCustomerId) &&
+        Boolean(targetPetId) &&
+        Boolean(medDiagnosis.trim());
+
       const inv = await onUnifiedCheckout({
         lines,
         customerId: selectedCustomerId || undefined,
+        docType,
+        serviceTag,
+        notes: orderNotes,
         discountPercent,
         paymentMethod,
         isDebt,
+        medicalRecord: shouldSaveMedical
+          ? {
+              petId: targetPetId!,
+              vetId: medVetId,
+              recordType: "exam",
+              diagnosis: medDiagnosis,
+              medicineOrVaccine:
+                medMedicine ||
+                lines.map((l) => l.itemName).join(", "),
+              nextDueDate: medNextDue,
+            }
+          : undefined,
       });
+
       setLines([]);
       setDiscountPercent(0);
       setIsDebt(false);
+      setOrderNotes("");
+      setMedDiagnosis("");
+      setMedMedicine("");
+      setMedNextDue("");
+      setCartModalOpen(false);
+      setCheckoutStep(1);
+
       if (inv) {
-        const cus = customers.find((c) => c.id === selectedCustomerId);
         setPrintInvoice({
           ...inv,
-          customerName: cus?.fullName ?? "Khách lẻ",
+          customerName: selectedCustomer?.fullName ?? "Khách lẻ",
         });
       }
     } finally {
@@ -214,9 +275,23 @@ export default function PosInventoryView({
     }
   };
 
+  const spaServices = services.filter(
+    (s) =>
+      s.category === "spa" &&
+      (!searchQuery || s.name.toLowerCase().includes(searchQuery.toLowerCase()))
+  );
+  const clinicServices = services.filter(
+    (s) =>
+      (s.category === "clinic" || s.category === "vaccine") &&
+      (!searchQuery || s.name.toLowerCase().includes(searchQuery.toLowerCase()))
+  );
+  const injectionServices = services.filter(
+    (s) =>
+      s.category === "injection" &&
+      (!searchQuery || s.name.toLowerCase().includes(searchQuery.toLowerCase()))
+  );
   const filteredProducts = products.filter((p) => {
-    if (productCatFilter !== "all" && p.category !== productCatFilter)
-      return false;
+    if (goodsSubFilter !== "all" && p.category !== goodsSubFilter) return false;
     if (
       searchQuery &&
       !p.name.toLowerCase().includes(searchQuery.toLowerCase()) &&
@@ -226,382 +301,692 @@ export default function PosInventoryView({
     return true;
   });
 
-  const filteredServices = services.filter(
-    (s) =>
-      !searchQuery || s.name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  const filteredInvoices = invoices.filter((inv) => {
-    if (invFromDate && inv.createdDateIso < invFromDate) return false;
-    if (invToDate && inv.createdDateIso > invToDate) return false;
-    if (invMethodFilter !== "all" && inv.paymentMethod !== invMethodFilter)
-      return false;
-    if (invStatusFilter !== "all" && inv.status !== invStatusFilter)
-      return false;
-    return true;
-  });
-
-  const debtCustomers = customers.filter((c) => (c.debtAmount ?? 0) > 0);
+  const getQtyInCart = (id: string) =>
+    lines.find((l) => l.id === id)?.qty ?? 0;
 
   return (
-    <div className="space-y-5">
-      {/* Header & Sub-tabs */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-            POS Bán hàng Gộp, VietQR, In Hóa đơn & Combo
-          </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            Tính tiền gộp Dịch vụ + Lưu chuồng + Sản phẩm, quét mã vạch, tạo
-            VietQR động và in bill K80/A5.
-          </p>
+    <div className="space-y-4 pb-24">
+      {/* 1. ĐẦU TRANG CỐ ĐỊNH: THÔNG TIN KHÁCH HÀNG + TAG ĐƠN + BỆNH ÁN */}
+      <div className="glass-surface sticky top-16 z-20 rounded-2xl border border-slate-200/90 p-3.5 shadow-sm sm:p-4 dark:border-slate-800">
+        <div className="flex flex-col gap-3">
+          {/* Hàng 1: Chọn khách hàng + Cài VietQR */}
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <User className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-blue-500" />
+              <select
+                value={selectedCustomerId}
+                onChange={(e) => {
+                  const cid = e.target.value;
+                  setSelectedCustomerId(cid);
+                  const c = customers.find((x) => x.id === cid);
+                  setMedPetId(c?.pets[0]?.id ?? "");
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                <option value="">Khách lẻ vãng lai (Chọn khách hàng...)</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.fullName} — {c.phone}
+                    {(c.debtAmount ?? 0) > 0
+                      ? ` [Nợ ${formatVnd(c.debtAmount ?? 0)}]`
+                      : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              onClick={() => {
+                setDraftSettings(shopSettings);
+                setOpenSettingsModal(true);
+              }}
+              title="Cài đặt VietQR & Hóa đơn"
+              className="btn-press shrink-0 rounded-xl border border-slate-200 bg-white p-2.5 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* Cảnh báo công nợ — CHỈ HIỆN khi khách được chọn đang có nợ */}
+          {selectedCustomer && (selectedCustomer.debtAmount ?? 0) > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs dark:border-rose-900/60 dark:bg-rose-950/40">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-rose-700 dark:text-rose-300">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                Khách đang nợ:{" "}
+                <strong className="whitespace-nowrap">
+                  {formatVnd(selectedCustomer.debtAmount ?? 0)}
+                </strong>
+              </span>
+              <button
+                onClick={() =>
+                  onSettleDebt(
+                    selectedCustomer,
+                    selectedCustomer.debtAmount ?? 0
+                  )
+                }
+                className="btn-press whitespace-nowrap rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
+              >
+                Thu đủ nợ ngay ✓
+              </button>
+            </div>
+          )}
+
+          {/* Hàng 2: Tag Hóa đơn/Đặt hàng + Tag Mua hàng/Khám bệnh (Cuộn ngang gọn trên mobile) */}
+          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5">
+            <div className="inline-flex shrink-0 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
+              <button
+                onClick={() => {
+                  setDocType("invoice");
+                  if (serviceTag === "delivery" || serviceTag === "surgery") {
+                    setServiceTag("retail");
+                  }
+                }}
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                  docType === "invoice"
+                    ? "bg-blue-600 text-white shadow-2xs"
+                    : "text-slate-600 dark:text-slate-300"
+                }`}
+              >
+                <Receipt className="h-3.5 w-3.5" />
+                Hóa đơn
+              </button>
+              <button
+                onClick={() => {
+                  setDocType("order");
+                  if (serviceTag === "retail") setServiceTag("delivery");
+                }}
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                  docType === "order"
+                    ? "bg-amber-500 text-white shadow-2xs"
+                    : "text-slate-600 dark:text-slate-300"
+                }`}
+              >
+                <ClipboardList className="h-3.5 w-3.5" />
+                Đặt hàng / Lịch mổ
+              </button>
+            </div>
+
+            <div className="inline-flex shrink-0 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
+              {docType === "invoice" ? (
+                <>
+                  <button
+                    onClick={() => setServiceTag("retail")}
+                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                      serviceTag === "retail"
+                        ? "bg-slate-900 text-white dark:bg-sky-600"
+                        : "text-slate-600 dark:text-slate-300"
+                    }`}
+                  >
+                    <ShoppingBag className="h-3.5 w-3.5" />
+                    Mua hàng
+                  </button>
+                  <button
+                    onClick={() => setServiceTag("medical")}
+                    className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                      serviceTag === "medical"
+                        ? "bg-violet-600 text-white"
+                        : "text-slate-600 dark:text-slate-300"
+                    }`}
+                  >
+                    <Stethoscope className="h-3.5 w-3.5" />
+                    Khám bệnh
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    onClick={() => setServiceTag("delivery")}
+                    className={`whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                      serviceTag === "delivery"
+                        ? "bg-slate-900 text-white dark:bg-sky-600"
+                        : "text-slate-600 dark:text-slate-300"
+                    }`}
+                  >
+                    Đặt giao hàng
+                  </button>
+                  <button
+                    onClick={() => setServiceTag("surgery")}
+                    className={`whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                      serviceTag === "surgery"
+                        ? "bg-rose-600 text-white"
+                        : "text-slate-600 dark:text-slate-300"
+                    }`}
+                  >
+                    Đặt lịch mổ
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Nếu chọn Tag Khám bệnh → hiện gọn khung ghi nhanh bệnh án */}
+          {serviceTag === "medical" && (
+            <div className="grid grid-cols-1 gap-2 rounded-xl border border-violet-200 bg-violet-50/60 p-2.5 sm:grid-cols-3 dark:border-violet-900/60 dark:bg-violet-950/30">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-violet-700 sm:col-span-3 dark:text-violet-300">
+                <FileHeart className="h-4 w-4" />
+                Ghi nhanh Bệnh án (tự lưu vào hồ sơ khi thanh toán)
+              </div>
+              <select
+                value={medPetId}
+                onChange={(e) => setMedPetId(e.target.value)}
+                className="rounded-lg border border-violet-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                <option value="">
+                  {selectedCustomer
+                    ? selectedCustomer.pets.length > 0
+                      ? "Chọn thú cưng..."
+                      : "Khách chưa có bé"
+                    : "Chọn khách trước"}
+                </option>
+                {(selectedCustomer?.pets ?? []).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.breed})
+                  </option>
+                ))}
+              </select>
+              <input
+                value={medDiagnosis}
+                onChange={(e) => setMedDiagnosis(e.target.value)}
+                placeholder="Triệu chứng / Chẩn đoán..."
+                className="rounded-lg border border-violet-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+              <input
+                type="date"
+                value={medNextDue}
+                onChange={(e) => setMedNextDue(e.target.value)}
+                title="Ngày hẹn tái khám"
+                className="rounded-lg border border-violet-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+          )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
+      </div>
+
+      {/* 2. PHẦN GIỮA: TÌM KIẾM, QUÉT MÃ VẠCH & DANH SÁCH HÀNG HÓA / DỊCH VỤ */}
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <form onSubmit={handleBarcodeSubmit} className="relative">
+            <Barcode className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-blue-500" />
+            <input
+              value={barcodeInput}
+              onChange={(e) => setBarcodeInput(e.target.value)}
+              placeholder="Quét mã vạch / SKU + Enter..."
+              className="w-full rounded-xl border border-blue-200 bg-blue-50/40 py-2 pl-9 pr-3 text-xs focus:border-blue-500 focus:outline-none sm:text-sm dark:border-blue-900 dark:bg-blue-950/30 dark:text-white"
+            />
+          </form>
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm dịch vụ Spa, khám, thuốc chích, hàng hóa..."
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+        </div>
+
+        {/* Thanh danh mục cuộn ngang gọn gàng không tràn */}
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {[
+            { id: "all", label: "Tất cả" },
+            { id: "spa", label: "Dịch vụ Spa" },
+            { id: "clinic", label: "Khám bệnh & Vaccine" },
+            { id: "injection", label: "Thuốc chích" },
+            { id: "goods", label: "Hàng hóa Petshop" },
+            { id: "boarding", label: "Lưu chuồng" },
+          ].map((c) => (
+            <button
+              key={c.id}
+              onClick={() => setActiveCat(c.id as typeof activeCat)}
+              className={`shrink-0 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                activeCat === c.id
+                  ? "bg-blue-600 text-white shadow-2xs"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+              }`}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+
+        {(activeCat === "all" || activeCat === "goods") && (
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pt-1">
             {[
-              { id: "pos", label: "Thu ngân POS", icon: ShoppingBag },
-              { id: "invoices", label: `Hóa đơn (${invoices.length})`, icon: History },
-              { id: "combos", label: "Combo & Nợ", icon: Gift },
-            ].map((t) => {
-              const Icon = t.icon;
+              { id: "all", label: "Mọi hàng hóa" },
+              { id: "food", label: "Thức ăn / Pate" },
+              { id: "medicine", label: "Thuốc thú y" },
+              { id: "accessory", label: "Phụ kiện" },
+              { id: "hygiene", label: "Sữa tắm / Vệ sinh" },
+            ].map((sub) => (
+              <button
+                key={sub.id}
+                onClick={() => setGoodsSubFilter(sub.id)}
+                className={`shrink-0 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                  goodsSubFilter === sub.id
+                    ? "border-slate-900 bg-slate-900 text-white dark:border-sky-500 dark:bg-sky-600"
+                    : "border-slate-200 text-slate-500 dark:border-slate-700 dark:text-slate-400"
+                }`}
+              >
+                {sub.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Danh sách nhóm Dịch vụ Spa */}
+      {(activeCat === "all" || activeCat === "spa") && spaServices.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-pink-600 dark:text-pink-400">
+            Dịch vụ Spa & Cắt tỉa
+          </h3>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {spaServices.map((svc) => {
+              const qty = getQtyInCart(`svc-${svc.id}`);
               return (
                 <button
-                  key={t.id}
-                  onClick={() => setSubTab(t.id as typeof subTab)}
-                  className={`btn-press inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    subTab === t.id
-                      ? "bg-blue-600 text-white shadow-xs"
-                      : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                  key={svc.id}
+                  onClick={() =>
+                    addLine({
+                      id: `svc-${svc.id}`,
+                      itemType: "service",
+                      refId: svc.id,
+                      itemName: svc.name,
+                      unitPrice: svc.price,
+                    })
+                  }
+                  className={`card-interactive btn-press flex items-center justify-between gap-2 rounded-2xl border p-3.5 text-left ${
+                    qty > 0
+                      ? "border-blue-500 bg-blue-50/50 dark:bg-blue-950/40"
+                      : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  {t.label}
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                      {svc.name}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {svc.durationMinutes} phút
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <span className="whitespace-nowrap rounded-lg bg-pink-50 px-2 py-0.5 text-xs font-extrabold text-pink-700 dark:bg-pink-950 dark:text-pink-300">
+                      {formatVnd(svc.price)}
+                    </span>
+                    {qty > 0 && (
+                      <span className="whitespace-nowrap rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                        Đã chọn: {qty}
+                      </span>
+                    )}
+                  </div>
                 </button>
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* Danh sách Khám bệnh & Vaccine */}
+      {(activeCat === "all" || activeCat === "clinic") &&
+        clinicServices.length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+              Khám bệnh & Tiêm Vaccine
+            </h3>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {clinicServices.map((svc) => {
+                const qty = getQtyInCart(`svc-${svc.id}`);
+                return (
+                  <button
+                    key={svc.id}
+                    onClick={() =>
+                      addLine({
+                        id: `svc-${svc.id}`,
+                        itemType: "service",
+                        refId: svc.id,
+                        itemName: svc.name,
+                        unitPrice: svc.price,
+                      })
+                    }
+                    className={`card-interactive btn-press flex items-center justify-between gap-2 rounded-2xl border p-3.5 text-left ${
+                      qty > 0
+                        ? "border-blue-500 bg-blue-50/50 dark:bg-blue-950/40"
+                        : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                        {svc.name}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {svc.durationMinutes} phút
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <span className="whitespace-nowrap rounded-lg bg-sky-50 px-2 py-0.5 text-xs font-extrabold text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+                        {formatVnd(svc.price)}
+                      </span>
+                      {qty > 0 && (
+                        <span className="whitespace-nowrap rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                          Đã chọn: {qty}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+      {/* Danh sách Thuốc chích */}
+      {(activeCat === "all" || activeCat === "injection") &&
+        injectionServices.length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400">
+              Thuốc chích & Điều trị
+            </h3>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {injectionServices.map((svc) => {
+                const qty = getQtyInCart(`svc-${svc.id}`);
+                return (
+                  <button
+                    key={svc.id}
+                    onClick={() =>
+                      addLine({
+                        id: `svc-${svc.id}`,
+                        itemType: "service",
+                        refId: svc.id,
+                        itemName: svc.name,
+                        unitPrice: svc.price,
+                      })
+                    }
+                    className={`card-interactive btn-press flex items-center justify-between gap-2 rounded-2xl border p-3.5 text-left ${
+                      qty > 0
+                        ? "border-blue-500 bg-blue-50/50 dark:bg-blue-950/40"
+                        : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                        {svc.name}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {svc.durationMinutes} phút
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <span className="whitespace-nowrap rounded-lg bg-violet-50 px-2 py-0.5 text-xs font-extrabold text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                        {formatVnd(svc.price)}
+                      </span>
+                      {qty > 0 && (
+                        <span className="whitespace-nowrap rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                          Đã chọn: {qty}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+      {/* Danh sách Hàng hóa Petshop — Fix hoàn toàn lỗi xuống dòng "48 gói" */}
+      {(activeCat === "all" || activeCat === "goods") && (
+        <div className="space-y-2">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Hàng hóa Petshop (Thức ăn, Pate, Phụ kiện, Thuốc)
+          </h3>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredProducts.map((product) => {
+              const isLow = product.stockQty <= product.lowStockThreshold;
+              const qty = getQtyInCart(`prod-${product.id}`);
+              return (
+                <div
+                  key={product.id}
+                  onClick={() => {
+                    if (product.stockQty > 0) {
+                      addLine({
+                        id: `prod-${product.id}`,
+                        itemType: "product",
+                        refId: product.id,
+                        itemName: product.name,
+                        unitPrice: product.sellPrice,
+                        currentStock: product.stockQty,
+                      });
+                    }
+                  }}
+                  className={`card-interactive btn-press flex cursor-pointer flex-col justify-between rounded-2xl border p-3.5 ${
+                    qty > 0
+                      ? "border-blue-500 bg-blue-50/40 dark:bg-blue-950/30"
+                      : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="whitespace-nowrap rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                      {product.sku}
+                    </span>
+                    <span
+                      className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                        isLow
+                          ? "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+                          : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                      }`}
+                    >
+                      Còn {product.stockQty} {product.unit}
+                    </span>
+                  </div>
+                  <h4 className="mt-2 line-clamp-2 text-sm font-bold text-slate-900 dark:text-white">
+                    {product.name}
+                  </h4>
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    <span className="whitespace-nowrap text-sm font-extrabold text-blue-600 dark:text-blue-400">
+                      {formatVnd(product.sellPrice)}
+                    </span>
+                    {qty > 0 ? (
+                      <span className="whitespace-nowrap rounded-full bg-blue-600 px-2.5 py-0.5 text-xs font-bold text-white">
+                        x{qty}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                        <Plus className="h-3 w-3" /> Chọn
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Lưu chuồng */}
+      {(activeCat === "all" || activeCat === "boarding") && (
+        <div className="space-y-2">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Tính tiền Lưu chuồng (theo ngày)
+          </h3>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+            {rooms.map((rm) => (
+              <button
+                key={rm.id}
+                onClick={() =>
+                  addLine({
+                    id: `brd-${rm.id}`,
+                    itemType: "boarding",
+                    refId: rm.id,
+                    itemName: `Lưu chuồng ${rm.roomCode}${
+                      rm.petName ? ` (${rm.petName})` : ""
+                    }`,
+                    unitPrice: rm.dailyRate,
+                  })
+                }
+                className="card-interactive btn-press rounded-2xl border border-slate-200 bg-white p-3 text-left dark:border-slate-800 dark:bg-slate-900"
+              >
+                <p className="text-sm font-bold text-slate-900 dark:text-white">
+                  Phòng {rm.roomCode}
+                </p>
+                <p className="truncate text-[11px] text-slate-500">
+                  {rm.petName ? `Bé ${rm.petName}` : "Tính theo ngày"}
+                </p>
+                <p className="mt-1 whitespace-nowrap text-xs font-extrabold text-violet-600 dark:text-violet-400">
+                  {formatVnd(rm.dailyRate)}/ngày
+                </p>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 3. CUỐI TRANG CỐ ĐỊNH: THANH GIỎ HÀNG & THANH TOÁN */}
+      <div className="fixed inset-x-0 bottom-[62px] z-30 px-3 lg:bottom-4 lg:left-64 lg:px-8">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 rounded-2xl border border-blue-500/30 bg-slate-900/95 px-4 py-3 text-white shadow-xl backdrop-blur-md dark:border-blue-500/40 dark:bg-slate-900/95">
           <button
-            onClick={() => {
-              setDraftSettings(shopSettings);
-              setOpenSettingsModal(true);
-            }}
-            className="btn-press inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            onClick={() => openCartFlow(1)}
+            className="flex min-w-0 items-center gap-3 text-left"
           >
-            <Settings className="h-4 w-4" />
-            Cài VietQR
+            <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600">
+              <ShoppingCart className="h-5 w-5" />
+              {totalQty > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-400 px-1 text-[11px] font-extrabold text-slate-950">
+                  {totalQty}
+                </span>
+              )}
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] text-slate-300">
+                {totalQty > 0
+                  ? `${totalQty} món trong giỏ • Bấm sửa SL`
+                  : "Giỏ hàng đang trống"}
+              </p>
+              <p className="whitespace-nowrap text-base font-extrabold text-white">
+                {formatVnd(total)}
+              </p>
+            </div>
+          </button>
+
+          <button
+            disabled={lines.length === 0}
+            onClick={() => openCartFlow(1)}
+            className="btn-press shrink-0 whitespace-nowrap rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-500 disabled:opacity-40 sm:px-5 sm:text-sm"
+          >
+            {docType === "order" ? "Xem & Đặt hàng →" : "Giỏ hàng & Thanh toán →"}
           </button>
         </div>
       </div>
 
-      {/* TAB 1: POS THU NGÂN GỘP */}
-      {subTab === "pos" && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Danh mục chọn nhanh + Quét mã vạch + Lọc thuộc tính */}
-          <div className="space-y-4 lg:col-span-7">
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {/* Quét mã vạch */}
-                <form onSubmit={handleBarcodeSubmit} className="relative">
-                  <Barcode className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-blue-500" />
-                  <input
-                    value={barcodeInput}
-                    onChange={(e) => setBarcodeInput(e.target.value)}
-                    placeholder="Quét mã vạch / SKU + Enter..."
-                    className="w-full rounded-xl border border-blue-200 bg-blue-50/40 py-2 pl-9 pr-3 text-sm focus:border-blue-500 focus:outline-none dark:border-blue-900 dark:bg-blue-950/30 dark:text-white"
-                  />
-                </form>
-
-                {/* Tìm kiếm */}
-                <input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Tìm tên sản phẩm, dịch vụ..."
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                />
-              </div>
-
-              {/* Bộ lọc thuộc tính */}
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                {[
-                  { id: "all", label: "Tất cả" },
-                  { id: "product", label: "Sản phẩm Petshop" },
-                  { id: "service", label: "Dịch vụ Khám / Spa" },
-                  { id: "boarding", label: "Phí Lưu chuồng" },
-                ].map((c) => (
-                  <button
-                    key={c.id}
-                    onClick={() =>
-                      setCatalogType(c.id as typeof catalogType)
-                    }
-                    className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
-                      catalogType === c.id
-                        ? "bg-slate-900 text-white dark:bg-blue-600"
-                        : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
-                    }`}
+      {/* MODAL GIỎ HÀNG & CÁC BƯỚC XÁC NHẬN THANH TOÁN */}
+      <SpringModal
+        open={cartModalOpen}
+        onClose={() => setCartModalOpen(false)}
+        title={
+          checkoutStep === 1
+            ? `Bước 1/2: Kiểm tra Giỏ hàng (${totalQty} món)`
+            : "Bước 2/2: Xác nhận & Thanh toán"
+        }
+      >
+        {checkoutStep === 1 ? (
+          <div className="space-y-4">
+            {lines.length === 0 ? (
+              <p className="py-6 text-center text-sm text-slate-400">
+                Giỏ hàng đang trống.
+              </p>
+            ) : (
+              <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
+                {lines.map((line) => (
+                  <div
+                    key={line.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-800/60"
                   >
-                    {c.label}
-                  </button>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-bold text-slate-900 dark:text-white">
+                        {line.itemName}
+                      </p>
+                      <p className="text-slate-500">
+                        {formatVnd(line.unitPrice)} x {line.qty} ={" "}
+                        <strong className="text-blue-600 dark:text-blue-400">
+                          {formatVnd(line.unitPrice * line.qty)}
+                        </strong>
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        onClick={() => updateLineQty(line.id, -1)}
+                        className="rounded-lg border border-slate-200 bg-white p-1.5 dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        <Minus className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="w-6 text-center font-bold">
+                        {line.qty}
+                      </span>
+                      <button
+                        onClick={() => updateLineQty(line.id, 1)}
+                        className="rounded-lg border border-slate-200 bg-white p-1.5 dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        onClick={() => updateLineQty(line.id, -line.qty)}
+                        className="ml-1 rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
                 ))}
-
-                {(catalogType === "all" || catalogType === "product") && (
-                  <select
-                    value={productCatFilter}
-                    onChange={(e) => setProductCatFilter(e.target.value)}
-                    className="ml-auto rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  >
-                    <option value="all">Mọi loại hàng</option>
-                    <option value="food">Thức ăn</option>
-                    <option value="medicine">Thuốc thú y</option>
-                    <option value="accessory">Phụ kiện</option>
-                    <option value="hygiene">Vệ sinh / Sữa tắm</option>
-                  </select>
-                )}
               </div>
+            )}
+
+            <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-sm font-bold dark:border-slate-800">
+              <span>Tạm tính</span>
+              <span className="text-blue-600 dark:text-blue-400">
+                {formatVnd(subtotal)}
+              </span>
             </div>
 
-            {/* Dịch vụ Khám / Tiêm / Spa */}
-            {(catalogType === "all" || catalogType === "service") && (
-              <div className="space-y-2.5">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Dịch vụ Phòng khám & Spa
-                </h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {filteredServices.map((svc) => (
-                    <button
-                      key={svc.id}
-                      onClick={() =>
-                        addLine({
-                          id: `svc-${svc.id}`,
-                          itemType: "service",
-                          refId: svc.id,
-                          itemName: svc.name,
-                          unitPrice: svc.price,
-                        })
-                      }
-                      className="card-interactive btn-press flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-3.5 text-left dark:border-slate-800 dark:bg-slate-900"
-                    >
-                      <div>
-                        <p className="text-sm font-bold text-slate-900 dark:text-white">
-                          {svc.name}
-                        </p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {svc.durationMinutes} phút
-                        </p>
-                      </div>
-                      <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                        + {formatVnd(svc.price)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Phí Lưu chuồng */}
-            {(catalogType === "all" || catalogType === "boarding") && (
-              <div className="space-y-2.5">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Tính tiền Lưu chuồng (theo ngày)
-                </h3>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  {rooms.map((rm) => (
-                    <button
-                      key={rm.id}
-                      onClick={() =>
-                        addLine({
-                          id: `brd-${rm.id}`,
-                          itemType: "boarding",
-                          refId: rm.id,
-                          itemName: `Lưu chuồng ${rm.roomCode}${
-                            rm.petName ? ` (${rm.petName})` : ""
-                          }`,
-                          unitPrice: rm.dailyRate,
-                        })
-                      }
-                      className="card-interactive btn-press rounded-2xl border border-violet-200/80 bg-white p-3 text-left dark:border-violet-900/50 dark:bg-slate-900"
-                    >
-                      <p className="text-sm font-bold text-slate-900 dark:text-white">
-                        Phòng {rm.roomCode}
-                      </p>
-                      <p className="truncate text-[11px] text-slate-500">
-                        {rm.petName ? `Bé ${rm.petName}` : "Tính theo ngày"}
-                      </p>
-                      <p className="mt-1 text-xs font-bold text-violet-600 dark:text-violet-400">
-                        + {formatVnd(rm.dailyRate)}/ngày
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Sản phẩm Petshop */}
-            {(catalogType === "all" || catalogType === "product") && (
-              <div className="space-y-2.5">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Sản phẩm Petshop & Thuốc thú y
-                </h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {filteredProducts.map((product) => {
-                    const isLow = product.stockQty <= product.lowStockThreshold;
-                    return (
-                      <div
-                        key={product.id}
-                        className="card-interactive flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900"
-                      >
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                              {product.sku}
-                            </span>
-                            <span
-                              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                                isLow
-                                  ? "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
-                                  : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                              }`}
-                            >
-                              Kho: {product.stockQty} {product.unit}
-                            </span>
-                          </div>
-                          <h4 className="mt-2 text-sm font-bold text-slate-900 dark:text-white">
-                            {product.name}
-                          </h4>
-                          <p className="mt-1 text-sm font-bold text-blue-600 dark:text-blue-400">
-                            {formatVnd(product.sellPrice)}
-                          </p>
-                        </div>
-
-                        <button
-                          disabled={product.stockQty <= 0}
-                          onClick={() =>
-                            addLine({
-                              id: `prod-${product.id}`,
-                              itemType: "product",
-                              refId: product.id,
-                              itemName: product.name,
-                              unitPrice: product.sellPrice,
-                              currentStock: product.stockQty,
-                            })
-                          }
-                          className="btn-press mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-blue-600 dark:hover:bg-blue-700"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          Thêm vào hóa đơn
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+            <button
+              disabled={lines.length === 0}
+              onClick={() => setCheckoutStep(2)}
+              className="btn-press w-full rounded-xl bg-blue-600 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-40"
+            >
+              Tiếp tục: Xác nhận thông tin & Thanh toán →
+            </button>
           </div>
+        ) : (
+          <div className="space-y-4">
+            {/* Tóm tắt khách & đơn */}
+            <div className="rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800/70">
+              <p className="font-bold text-slate-900 dark:text-white">
+                Khách hàng: {selectedCustomer?.fullName ?? "Khách lẻ vãng lai"}
+              </p>
+              <p className="mt-0.5 text-slate-500">
+                Loại:{" "}
+                <strong>
+                  {docType === "order" ? "Đơn đặt hàng / Lịch mổ" : "Hóa đơn ngay"}
+                </strong>{" "}
+                • {totalQty} món
+              </p>
+            </div>
 
-          {/* Cột phải: Hóa đơn gộp + VietQR động */}
-          <div className="lg:col-span-5">
-            <div className="sticky top-20 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
-                <div className="flex items-center gap-2">
-                  <Receipt className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-                  <h3 className="font-bold text-slate-900 dark:text-white">
-                    Hóa đơn gộp ({lines.length})
-                  </h3>
-                </div>
-                {lines.length > 0 && (
-                  <button
-                    onClick={() => setLines([])}
-                    className="text-xs font-semibold text-rose-500 hover:underline"
-                  >
-                    Xóa hết
-                  </button>
-                )}
-              </div>
+            {/* Giảm giá */}
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-slate-600 dark:text-slate-300">
+                Giảm giá / Mã ưu đãi
+              </span>
+              <select
+                value={discountPercent}
+                onChange={(e) => setDiscountPercent(Number(e.target.value))}
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                <option value={0}>Không giảm (0%)</option>
+                <option value={5}>Giảm 5%</option>
+                <option value={10}>VACCINE10 (-10%)</option>
+                <option value={15}>GOCOPET15 (-15%)</option>
+                <option value={20}>SPA20 (-20%)</option>
+              </select>
+            </div>
 
-              {/* Chọn khách hàng */}
-              <div className="mt-3">
-                <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                  Khách hàng (bắt buộc nếu ghi nợ)
-                </label>
-                <select
-                  value={selectedCustomerId}
-                  onChange={(e) => setSelectedCustomerId(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                >
-                  <option value="">— Khách lẻ vãng lai —</option>
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.fullName} ({c.phone})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Danh sách dòng hóa đơn */}
-              <div className="mt-4 max-h-60 space-y-2.5 overflow-y-auto pr-1">
-                {lines.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-slate-400">
-                    Chọn dịch vụ, lưu chuồng hoặc sản phẩm bên trái để gộp vào
-                    hóa đơn.
-                  </p>
-                ) : (
-                  lines.map((line) => (
-                    <div
-                      key={line.id}
-                      className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 p-2.5 text-xs dark:bg-slate-800/60"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-semibold text-slate-800 dark:text-slate-100">
-                          {line.itemName}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          {formatVnd(line.unitPrice)} x {line.qty}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => updateLineQty(line.id, -1)}
-                          className="rounded-md border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900"
-                        >
-                          <Minus className="h-3 w-3" />
-                        </button>
-                        <span className="w-5 text-center font-bold">
-                          {line.qty}
-                        </span>
-                        <button
-                          onClick={() => updateLineQty(line.id, 1)}
-                          className="rounded-md border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900"
-                        >
-                          <Plus className="h-3 w-3" />
-                        </button>
-                        <button
-                          onClick={() => updateLineQty(line.id, -line.qty)}
-                          className="ml-1 text-slate-400 hover:text-rose-500"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              {/* Tổng tiền, Giảm giá & Phương thức thanh toán */}
-              <div className="mt-4 space-y-2.5 border-t border-slate-100 pt-4 text-sm dark:border-slate-800">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-500">Mã giảm giá</span>
-                  <select
-                    value={discountPercent}
-                    onChange={(e) => setDiscountPercent(Number(e.target.value))}
-                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  >
-                    <option value={0}>Không áp dụng (0%)</option>
-                    <option value={10}>VACCINE10 (-10%)</option>
-                    <option value={15}>GOCOPET15 (-15%)</option>
-                    <option value={20}>SPA20 (-20%)</option>
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-3 gap-1.5 pt-1">
+            {/* Phương thức thanh toán */}
+            {docType === "invoice" && (
+              <>
+                <div className="grid grid-cols-3 gap-2">
                   {[
                     { id: "cash", label: "Tiền mặt", icon: Wallet },
                     { id: "transfer", label: "VietQR", icon: QrCode },
@@ -633,280 +1018,147 @@ export default function PosInventoryView({
                     type="checkbox"
                     checked={isDebt}
                     onChange={(e) => setIsDebt(e.target.checked)}
-                    className="rounded border-slate-300"
                   />
-                  Ghi công nợ cho khách (chưa thu tiền ngay)
+                  Ghi công nợ cho khách hàng này (cần chọn khách hàng)
                 </label>
 
-                {/* Hiển thị mã VietQR động */}
                 {paymentMethod === "transfer" && !isDebt && vietQrUrl && (
-                  <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-3 text-center dark:border-blue-900 dark:bg-blue-950/30">
-                    <p className="text-xs font-semibold text-blue-800 dark:text-blue-200">
-                      Quét VietQR — Tự điền {formatVnd(total)}
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3 text-center dark:border-blue-900 dark:bg-blue-950/30">
+                    <p className="text-xs font-bold text-blue-800 dark:text-blue-200">
+                      VietQR động — {formatVnd(total)}
                     </p>
                     <img
                       src={vietQrUrl}
-                      alt="VietQR Gocopet"
-                      className="mx-auto mt-2 h-44 w-44 rounded-xl bg-white p-1.5 shadow-xs"
+                      alt="VietQR"
+                      className="mx-auto mt-2 h-40 w-40 rounded-xl bg-white p-1"
                     />
                   </div>
                 )}
+              </>
+            )}
 
-                <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-base font-bold dark:border-slate-800">
-                  <span>Tổng thanh toán</span>
-                  <span className="text-blue-600 dark:text-blue-400">
-                    {formatVnd(total)}
-                  </span>
-                </div>
+            {/* Lưu hồ sơ bệnh án nếu đơn có sản phẩm/dịch vụ Khám bệnh */}
+            {hasMedicalItemsInCart && (
+              <div className="space-y-2 rounded-xl border border-violet-200 bg-violet-50/60 p-3 dark:border-violet-900 dark:bg-violet-950/30">
+                <label className="flex items-center gap-2 text-xs font-bold text-violet-800 dark:text-violet-300">
+                  <input
+                    type="checkbox"
+                    checked={saveMedical}
+                    onChange={(e) => setSaveMedical(e.target.checked)}
+                  />
+                  Lưu tự động vào Hồ sơ Bệnh án của thú cưng
+                </label>
+                {saveMedical && (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <select
+                      value={medPetId}
+                      onChange={(e) => setMedPetId(e.target.value)}
+                      className="rounded-lg border border-violet-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    >
+                      <option value="">Chọn thú cưng...</option>
+                      {(selectedCustomer?.pets ?? []).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.breed})
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={medVetId}
+                      onChange={(e) => setMedVetId(e.target.value)}
+                      className="rounded-lg border border-violet-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    >
+                      {staff.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.fullName}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      value={medDiagnosis}
+                      onChange={(e) => setMedDiagnosis(e.target.value)}
+                      placeholder="Chẩn đoán / Ghi chú khám..."
+                      className="rounded-lg border border-violet-200 bg-white px-2.5 py-1.5 text-xs sm:col-span-2 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    />
+                  </div>
+                )}
               </div>
+            )}
 
+            <input
+              value={orderNotes}
+              onChange={(e) => setOrderNotes(e.target.value)}
+              placeholder={
+                docType === "order"
+                  ? "Ghi chú địa chỉ giao hàng / giờ hẹn mổ..."
+                  : "Ghi chú hóa đơn (tùy chọn)..."
+              }
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+
+            <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-base font-extrabold dark:border-slate-800">
+              <span>TỔNG THANH TOÁN</span>
+              <span className="text-blue-600 dark:text-blue-400">
+                {formatVnd(total)}
+              </span>
+            </div>
+
+            <div className="flex gap-2">
               <button
-                disabled={
-                  lines.length === 0 ||
-                  submitting ||
-                  (isDebt && !selectedCustomerId)
-                }
-                onClick={handleCheckout}
-                className="btn-press mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-40"
+                onClick={() => setCheckoutStep(1)}
+                className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 dark:border-slate-700 dark:text-slate-300"
               >
-                <Printer className="h-4 w-4" />
+                ← Quay lại
+              </button>
+              <button
+                disabled={submitting || (isDebt && !selectedCustomerId)}
+                onClick={handleConfirmCheckout}
+                className="btn-press flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-40"
+              >
+                <CheckCircle2 className="h-4 w-4" />
                 {submitting
-                  ? "Đang xuất hóa đơn..."
-                  : isDebt
-                  ? "Ghi công nợ & Xuất hóa đơn"
-                  : "Thanh toán & In hóa đơn"}
+                  ? "Đang xử lý..."
+                  : docType === "order"
+                  ? "Xác nhận Tạo đơn đặt"
+                  : "Xác nhận & In hóa đơn"}
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </SpringModal>
 
-      {/* TAB 2: LỊCH SỬ HÓA ĐƠN (CÓ LỌC THEO THỜI GIAN & THUỘC TÍNH) */}
-      {subTab === "invoices" && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300">
-              <Filter className="h-4 w-4 text-blue-500" />
-              Lọc hóa đơn:
-            </span>
-            <input
-              type="date"
-              value={invFromDate}
-              onChange={(e) => setInvFromDate(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
-            <span className="text-xs text-slate-400">đến</span>
-            <input
-              type="date"
-              value={invToDate}
-              onChange={(e) => setInvToDate(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
-            <select
-              value={invMethodFilter}
-              onChange={(e) => setInvMethodFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            >
-              <option value="all">Mọi hình thức</option>
-              <option value="cash">Tiền mặt</option>
-              <option value="transfer">Chuyển khoản VietQR</option>
-              <option value="card">Thẻ</option>
-            </select>
-            <select
-              value={invStatusFilter}
-              onChange={(e) => setInvStatusFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            >
-              <option value="all">Mọi trạng thái</option>
-              <option value="paid">Đã thanh toán</option>
-              <option value="unpaid">Ghi nợ (Chưa trả)</option>
-            </select>
-          </div>
-
-          <div className="space-y-3">
-            {filteredInvoices.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500 dark:border-slate-700">
-                Chưa có hóa đơn nào khớp bộ lọc.
-              </div>
-            ) : (
-              filteredInvoices.map((inv) => (
-                <div
-                  key={inv.id}
-                  className="card-interactive flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-900"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-slate-900 dark:text-white">
-                        {inv.invoiceCode}
-                      </span>
-                      <span className="text-xs text-slate-500">
-                        {inv.createdAt} • {inv.customerName}
-                      </span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                          inv.status === "paid"
-                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                            : "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
-                        }`}
-                      >
-                        {inv.status === "paid" ? "Đã thanh toán" : "Ghi nợ"}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      {inv.items
-                        .map((i) => `${i.itemName} (x${i.qty})`)
-                        .join(" • ")}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-base font-bold text-blue-600 dark:text-blue-400">
-                      {formatVnd(inv.totalAmount)}
-                    </span>
-                    <button
-                      onClick={() => setPrintInvoice(inv)}
-                      className="btn-press inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                    >
-                      <Printer className="h-3.5 w-3.5" />
-                      In lại
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* TAB 3: GÓI COMBO TRẢ TRƯỚC & CÔNG NỢ */}
-      {subTab === "combos" && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* Gói Combo */}
-          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-slate-900 dark:text-white">
-                Gói Combo / Thẻ trả trước ({packages.length})
-              </h3>
-              <button
-                onClick={() => {
-                  setPkgCustomerId(customers[0]?.id ?? "");
-                  setOpenPkgModal(true);
-                }}
-                className="btn-press rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
-              >
-                + Bán gói mới
-              </button>
-            </div>
-            {packages.length === 0 ? (
-              <p className="py-6 text-center text-sm text-slate-400">
-                Chưa có gói combo nào. Bấm &quot;+ Bán gói mới&quot; để tạo gói
-                tắm 10 buổi...
-              </p>
-            ) : (
-              packages.map((pkg) => {
-                const remaining = pkg.totalSessions - pkg.usedSessions;
-                return (
-                  <div
-                    key={pkg.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-800/60"
-                  >
-                    <div>
-                      <p className="text-sm font-bold text-slate-900 dark:text-white">
-                        {pkg.packageName}
-                      </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {pkg.customerName} • Đã dùng {pkg.usedSessions}/
-                        {pkg.totalSessions} buổi
-                      </p>
-                    </div>
-                    <button
-                      disabled={remaining <= 0}
-                      onClick={() => onUsePackageSession(pkg)}
-                      className="btn-press rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
-                    >
-                      {remaining > 0 ? `Trừ 1 buổi (Còn ${remaining})` : "Hết buổi"}
-                    </button>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          {/* Công nợ khách hàng */}
-          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <h3 className="font-bold text-slate-900 dark:text-white">
-              Công nợ khách hàng ({debtCustomers.length})
-            </h3>
-            {debtCustomers.length === 0 ? (
-              <p className="py-6 text-center text-sm text-slate-400">
-                Hiện không có khách hàng nào đang nợ tiền.
-              </p>
-            ) : (
-              debtCustomers.map((cus) => (
-                <div
-                  key={cus.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-rose-100 bg-rose-50/60 p-3.5 dark:border-rose-900/50 dark:bg-rose-950/30"
-                >
-                  <div>
-                    <p className="text-sm font-bold text-slate-900 dark:text-white">
-                      {cus.fullName}
-                    </p>
-                    <p className="text-xs text-slate-500">{cus.phone}</p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm font-extrabold text-rose-600 dark:text-rose-400">
-                      {formatVnd(cus.debtAmount ?? 0)}
-                    </span>
-                    <button
-                      onClick={() => onSettleDebt(cus, cus.debtAmount ?? 0)}
-                      className="btn-press rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                    >
-                      Thu đủ nợ ✓
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Modal In Hóa đơn K80 / A5 */}
+      {/* Modal In Hóa đơn */}
       <SpringModal
         open={Boolean(printInvoice)}
         onClose={() => setPrintInvoice(null)}
-        title="Xem trước & In Hóa đơn"
+        title="Xuất & In Hóa đơn"
       >
         {printInvoice && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="inline-flex rounded-xl border border-slate-200 p-1 dark:border-slate-700">
                 <button
                   onClick={() => setPrintSize("k80")}
                   className={`rounded-lg px-3 py-1 text-xs font-semibold ${
-                    printSize === "k80"
-                      ? "bg-blue-600 text-white"
-                      : "text-slate-600 dark:text-slate-300"
+                    printSize === "k80" ? "bg-blue-600 text-white" : ""
                   }`}
                 >
-                  Khổ K80 (In nhiệt)
+                  Khổ K80
                 </button>
                 <button
                   onClick={() => setPrintSize("a5")}
                   className={`rounded-lg px-3 py-1 text-xs font-semibold ${
-                    printSize === "a5"
-                      ? "bg-blue-600 text-white"
-                      : "text-slate-600 dark:text-slate-300"
+                    printSize === "a5" ? "bg-blue-600 text-white" : ""
                   }`}
                 >
-                  Khổ A5 (In văn phòng)
+                  Khổ A5
                 </button>
               </div>
               <button
                 onClick={() => window.print()}
-                className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white"
               >
                 <Printer className="h-4 w-4" />
-                In hóa đơn ngay
+                In ngay
               </button>
             </div>
 
@@ -924,57 +1176,43 @@ export default function PosInventoryView({
                   {shopSettings.address} • {shopSettings.phone}
                 </p>
                 <p className="mt-2 font-bold">
-                  HÓA ĐƠN THANH TOÁN ({printInvoice.invoiceCode})
+                  {printInvoice.docType === "order"
+                    ? "PHIẾU ĐẶT HÀNG / LỊCH MỔ"
+                    : "HÓA ĐƠN THANH TOÁN"}{" "}
+                  ({printInvoice.invoiceCode})
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Ngày: {printInvoice.createdAt} • Khách:{" "}
-                  {printInvoice.customerName}
+                  {printInvoice.createdAt} • {printInvoice.customerName}
                 </p>
               </div>
-
               <div className="my-3 space-y-1.5 border-b border-dashed border-slate-300 pb-3">
                 {printInvoice.items.map((it, idx) => (
                   <div key={idx} className="flex justify-between gap-2">
                     <span>
                       {it.itemName} (x{it.qty})
                     </span>
-                    <span className="font-semibold">
+                    <span className="whitespace-nowrap font-semibold">
                       {formatVnd(it.lineTotal)}
                     </span>
                   </div>
                 ))}
               </div>
-
               <div className="space-y-1">
-                <div className="flex justify-between">
-                  <span>Tạm tính:</span>
-                  <span>{formatVnd(printInvoice.subtotal)}</span>
-                </div>
-                {printInvoice.discountAmount > 0 && (
-                  <div className="flex justify-between">
-                    <span>Giảm giá:</span>
-                    <span>-{formatVnd(printInvoice.discountAmount)}</span>
-                  </div>
-                )}
                 <div className="flex justify-between text-base font-extrabold">
                   <span>TỔNG CỘNG:</span>
                   <span>{formatVnd(printInvoice.totalAmount)}</span>
                 </div>
               </div>
-
-              <p className="mt-4 text-center text-[11px] italic text-slate-500">
-                Cảm ơn quý khách & chúc các bé luôn khỏe mạnh! 🐾
-              </p>
             </div>
           </div>
         )}
       </SpringModal>
 
-      {/* Modal Cài đặt VietQR & Thông tin in hóa đơn */}
+      {/* Modal Cài đặt VietQR */}
       <SpringModal
         open={openSettingsModal}
         onClose={() => setOpenSettingsModal(false)}
-        title="Cài đặt VietQR & Thông tin Hóa đơn"
+        title="Cài đặt VietQR & Hóa đơn"
       >
         <form
           onSubmit={async (e) => {
@@ -984,188 +1222,56 @@ export default function PosInventoryView({
           }}
           className="space-y-3"
         >
-          <div>
-            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Tên cửa hàng in trên hóa đơn
-            </label>
-            <input
-              value={draftSettings.shopName}
-              onChange={(e) =>
-                setDraftSettings({ ...draftSettings, shopName: e.target.value })
-              }
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
-          </div>
+          <input
+            value={draftSettings.shopName}
+            onChange={(e) =>
+              setDraftSettings({ ...draftSettings, shopName: e.target.value })
+            }
+            placeholder="Tên cửa hàng"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Hotline
-              </label>
-              <input
-                value={draftSettings.phone}
-                onChange={(e) =>
-                  setDraftSettings({ ...draftSettings, phone: e.target.value })
-                }
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Ngân hàng (VietQR)
-              </label>
-              <select
-                value={draftSettings.bankCode}
-                onChange={(e) =>
-                  setDraftSettings({
-                    ...draftSettings,
-                    bankCode: e.target.value,
-                  })
-                }
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              >
-                <option value="MB">MB Bank</option>
-                <option value="VCB">Vietcombank</option>
-                <option value="TCB">Techcombank</option>
-                <option value="ACB">ACB</option>
-                <option value="BIDV">BIDV</option>
-                <option value="VPB">VPBank</option>
-                <option value="TPB">TPBank</option>
-                <option value="ICB">VietinBank</option>
-              </select>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Số tài khoản nhận tiền
-              </label>
-              <input
-                value={draftSettings.bankAccount}
-                onChange={(e) =>
-                  setDraftSettings({
-                    ...draftSettings,
-                    bankAccount: e.target.value,
-                  })
-                }
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Tên chủ tài khoản
-              </label>
-              <input
-                value={draftSettings.bankOwner}
-                onChange={(e) =>
-                  setDraftSettings({
-                    ...draftSettings,
-                    bankOwner: e.target.value,
-                  })
-                }
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Địa chỉ cửa hàng
-            </label>
-            <input
-              value={draftSettings.address}
-              onChange={(e) =>
-                setDraftSettings({ ...draftSettings, address: e.target.value })
-              }
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
-          </div>
-          <button
-            type="submit"
-            className="btn-press w-full rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
-          >
-            Lưu cấu hình VietQR & Hóa đơn
-          </button>
-        </form>
-      </SpringModal>
-
-      {/* Modal Bán Gói Combo mới */}
-      <SpringModal
-        open={openPkgModal}
-        onClose={() => setOpenPkgModal(false)}
-        title="Bán gói Combo / Thẻ trả trước"
-      >
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!pkgCustomerId) return;
-            await onCreatePackage({
-              customerId: pkgCustomerId,
-              packageName: pkgName,
-              totalSessions: Number(pkgSessions) || 10,
-              pricePaid: Number(pkgPrice) || 0,
-            });
-            setOpenPkgModal(false);
-          }}
-          className="space-y-3"
-        >
-          <div>
-            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Chọn khách hàng
-            </label>
             <select
-              required
-              value={pkgCustomerId}
-              onChange={(e) => setPkgCustomerId(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              value={draftSettings.bankCode}
+              onChange={(e) =>
+                setDraftSettings({ ...draftSettings, bankCode: e.target.value })
+              }
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             >
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.fullName} ({c.phone})
-                </option>
-              ))}
+              <option value="MB">MB Bank</option>
+              <option value="VCB">Vietcombank</option>
+              <option value="TCB">Techcombank</option>
+              <option value="ACB">ACB</option>
+              <option value="BIDV">BIDV</option>
+              <option value="VPB">VPBank</option>
+              <option value="TPB">TPBank</option>
+              <option value="ICB">VietinBank</option>
             </select>
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Tên gói dịch vụ
-            </label>
             <input
-              required
-              value={pkgName}
-              onChange={(e) => setPkgName(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              value={draftSettings.bankAccount}
+              onChange={(e) =>
+                setDraftSettings({
+                  ...draftSettings,
+                  bankAccount: e.target.value,
+                })
+              }
+              placeholder="Số tài khoản"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Tổng số buổi
-              </label>
-              <input
-                type="number"
-                required
-                value={pkgSessions}
-                onChange={(e) => setPkgSessions(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Giá gói (VNĐ)
-              </label>
-              <input
-                type="number"
-                required
-                value={pkgPrice}
-                onChange={(e) => setPkgPrice(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-          </div>
+          <input
+            value={draftSettings.bankOwner}
+            onChange={(e) =>
+              setDraftSettings({ ...draftSettings, bankOwner: e.target.value })
+            }
+            placeholder="Tên chủ tài khoản"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
           <button
             type="submit"
             className="btn-press w-full rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
           >
-            Tạo gói Combo cho khách
+            Lưu cài đặt
           </button>
         </form>
       </SpringModal>

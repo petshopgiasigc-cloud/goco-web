@@ -7,9 +7,9 @@ import {
   Boxes,
   CalendarClock,
   Edit3,
-  Filter,
   History,
   Plus,
+  Scissors,
   Trash2,
   Truck,
 } from "lucide-react";
@@ -17,6 +17,7 @@ import {
   InventoryLogItem,
   Product,
   ProductBatch,
+  ServiceItem,
   Supplier,
 } from "@/types/database";
 import { formatVnd } from "@/data/mockData";
@@ -24,6 +25,7 @@ import { SpringModal } from "@/components/ui/MotionPrimitives";
 
 interface InventoryViewProps {
   products: Product[];
+  services: ServiceItem[];
   suppliers: Supplier[];
   batches: ProductBatch[];
   inventoryLogs: InventoryLogItem[];
@@ -40,34 +42,58 @@ interface InventoryViewProps {
     unit: string;
   }) => Promise<void>;
   onDeleteProduct: (productId: string) => Promise<void>;
+  onSaveService: (payload: {
+    id?: string;
+    name: string;
+    category: "clinic" | "vaccine" | "injection" | "spa" | "boarding";
+    price: number;
+    durationMinutes: number;
+  }) => Promise<void>;
+  onDeleteService: (serviceId: string) => Promise<void>;
   onCreateSupplier: (payload: {
     name: string;
     phone: string;
     address: string;
   }) => Promise<void>;
-  onCreateImport: (payload: {
+  onCreateMultiImport: (payload: {
     supplierId?: string;
-    productId: string;
-    currentStock: number;
-    qty: number;
-    costPrice: number;
-    batchCode: string;
-    expiryDate?: string;
     notes?: string;
+    items: {
+      productId: string;
+      currentStock: number;
+      qty: number;
+      costPrice: number;
+      batchCode: string;
+      expiryDate?: string;
+    }[];
   }) => Promise<void>;
+}
+
+interface ImportRowDraft {
+  key: string;
+  productId: string;
+  qty: number;
+  costPrice: number;
+  batchCode: string;
+  expiryDate: string;
 }
 
 export default function InventoryView({
   products,
+  services,
   suppliers,
   batches,
   inventoryLogs,
   onSaveProduct,
   onDeleteProduct,
+  onSaveService,
+  onDeleteService,
   onCreateSupplier,
-  onCreateImport,
+  onCreateMultiImport,
 }: InventoryViewProps) {
-  const [subTab, setSubTab] = useState<"products" | "expiry" | "suppliers" | "logs">("products");
+  const [subTab, setSubTab] = useState<
+    "products" | "services" | "import" | "expiry" | "suppliers" | "logs"
+  >("products");
 
   // Filters
   const [search, setSearch] = useState("");
@@ -78,7 +104,7 @@ export default function InventoryView({
   const [logFromDate, setLogFromDate] = useState("");
   const [logToDate, setLogToDate] = useState("");
 
-  // Modals
+  // Product Modal
   const [openProdModal, setOpenProdModal] = useState(false);
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [pName, setPName] = useState("");
@@ -91,15 +117,29 @@ export default function InventoryView({
   const [pLow, setPLow] = useState("5");
   const [pUnit, setPUnit] = useState("cái");
 
-  const [openImportModal, setOpenImportModal] = useState(false);
-  const [impProductId, setImpProductId] = useState(products[0]?.id ?? "");
-  const [impSupplierId, setImpSupplierId] = useState(suppliers[0]?.id ?? "");
-  const [impQty, setImpQty] = useState("10");
-  const [impCost, setImpCost] = useState("100000");
-  const [impBatch, setImpBatch] = useState("");
-  const [impExpiry, setImpExpiry] = useState("");
-  const [impNotes, setImpNotes] = useState("");
+  // Service Modal
+  const [openSvcModal, setOpenSvcModal] = useState(false);
+  const [editingSvcId, setEditingSvcId] = useState<string | undefined>(undefined);
+  const [sName, setSName] = useState("");
+  const [sCat, setSCat] = useState<"clinic" | "vaccine" | "injection" | "spa" | "boarding">("spa");
+  const [sPrice, setSPrice] = useState("200000");
+  const [sDuration, setSDuration] = useState("60");
 
+  // Form lớn: Phiếu nhập nhiều sản phẩm cùng lúc từ 1 nhà cung cấp
+  const [impSupplierId, setImpSupplierId] = useState(suppliers[0]?.id ?? "");
+  const [impNotes, setImpNotes] = useState("");
+  const [importRows, setImportRows] = useState<ImportRowDraft[]>(() => [
+    {
+      key: `row-1`,
+      productId: products[0]?.id ?? "",
+      qty: 10,
+      costPrice: products[0]?.costPrice ?? 0,
+      batchCode: `LO-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}`,
+      expiryDate: "",
+    },
+  ]);
+
+  // Supplier Modal
   const [openSupModal, setOpenSupModal] = useState(false);
   const [supName, setSupName] = useState("");
   const [supPhone, setSupPhone] = useState("");
@@ -134,18 +174,91 @@ export default function InventoryView({
     setOpenProdModal(true);
   };
 
-  const openQuickImport = (product?: Product) => {
-    const target = product ?? products[0];
-    if (target) {
-      setImpProductId(target.id);
-      setImpCost(String(target.costPrice || 0));
+  const openNewService = () => {
+    setEditingSvcId(undefined);
+    setSName("");
+    setSCat("spa");
+    setSPrice("200000");
+    setSDuration("60");
+    setOpenSvcModal(true);
+  };
+
+  const openEditService = (s: ServiceItem) => {
+    setEditingSvcId(s.id);
+    setSName(s.name);
+    setSCat(s.category);
+    setSPrice(String(s.price));
+    setSDuration(String(s.durationMinutes));
+    setOpenSvcModal(true);
+  };
+
+  const addImportRow = () => {
+    const first = products[0];
+    setImportRows((prev) => [
+      ...prev,
+      {
+        key: `row-${Date.now()}-${Math.random()}`,
+        productId: first?.id ?? "",
+        qty: 5,
+        costPrice: first?.costPrice ?? 0,
+        batchCode: `LO-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}`,
+        expiryDate: "",
+      },
+    ]);
+  };
+
+  const updateImportRow = (
+    key: string,
+    patch: Partial<ImportRowDraft>
+  ) => {
+    setImportRows((prev) =>
+      prev.map((row) => (row.key === key ? { ...row, ...patch } : row))
+    );
+  };
+
+  const removeImportRow = (key: string) => {
+    setImportRows((prev) => prev.filter((r) => r.key !== key));
+  };
+
+  const totalImportCost = importRows.reduce(
+    (sum, r) => sum + r.qty * r.costPrice,
+    0
+  );
+
+  const handleSubmitMultiImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const validRows = importRows.filter((r) => r.productId && r.qty > 0);
+    if (validRows.length === 0) return;
+    setSubmitting(true);
+    try {
+      await onCreateMultiImport({
+        supplierId: impSupplierId || undefined,
+        notes: impNotes,
+        items: validRows.map((r) => ({
+          productId: r.productId,
+          currentStock:
+            products.find((p) => p.id === r.productId)?.stockQty ?? 0,
+          qty: r.qty,
+          costPrice: r.costPrice,
+          batchCode: r.batchCode,
+          expiryDate: r.expiryDate || undefined,
+        })),
+      });
+      setImpNotes("");
+      setImportRows([
+        {
+          key: `row-${Date.now()}`,
+          productId: products[0]?.id ?? "",
+          qty: 10,
+          costPrice: products[0]?.costPrice ?? 0,
+          batchCode: `LO-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}`,
+          expiryDate: "",
+        },
+      ]);
+      setSubTab("products");
+    } finally {
+      setSubmitting(false);
     }
-    setImpSupplierId(suppliers[0]?.id ?? "");
-    setImpQty("10");
-    setImpBatch(`LO-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}`);
-    setImpExpiry("");
-    setImpNotes("");
-    setOpenImportModal(true);
   };
 
   const getDaysUntilExpiry = (iso?: string) => {
@@ -188,82 +301,98 @@ export default function InventoryView({
     0
   );
 
+  const SERVICE_CAT_LABELS: Record<ServiceItem["category"], string> = {
+    spa: "Dịch vụ Spa",
+    clinic: "Khám bệnh",
+    vaccine: "Tiêm Vaccine",
+    injection: "Thuốc chích",
+    boarding: "Lưu chuồng",
+  };
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-            Kho hàng, Phiếu nhập, Nhà cung cấp & Hạn sử dụng
+            Kho hàng, Dịch vụ & Phiếu nhập nhiều món
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Tổng giá trị tồn kho (theo giá vốn):{" "}
-            <strong className="text-blue-600 dark:text-blue-400">
+            Giá trị tồn kho:{" "}
+            <strong className="whitespace-nowrap text-blue-600 dark:text-blue-400">
               {formatVnd(totalInventoryValue)}
             </strong>
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
-            onClick={() => openQuickImport()}
+            onClick={() => setSubTab("import")}
             className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
           >
             <ArrowDownToLine className="h-4 w-4" />
-            Tạo phiếu nhập hàng
+            Phiếu nhập hàng
           </button>
           <button
             onClick={openNewProduct}
             className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
           >
             <Plus className="h-4 w-4" />
-            Thêm sản phẩm
+            Thêm hàng hóa
+          </button>
+          <button
+            onClick={openNewService}
+            className="btn-press inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+          >
+            <Scissors className="h-4 w-4" />
+            Thêm dịch vụ
           </button>
         </div>
       </div>
 
-      {/* Sub-tabs */}
-      <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 dark:border-slate-800 dark:bg-slate-900">
+      {/* Sub-tabs cuộn ngang mượt trên điện thoại */}
+      <div className="no-scrollbar flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 dark:border-slate-800 dark:bg-slate-900">
         {[
-          { id: "products", label: `Sản phẩm (${products.length})`, icon: Boxes },
-          { id: "expiry", label: `Hạn sử dụng / Date (${batches.length})`, icon: CalendarClock },
+          { id: "products", label: `Hàng hóa (${products.length})`, icon: Boxes },
+          { id: "services", label: `Dịch vụ (${services.length})`, icon: Scissors },
+          { id: "import", label: "Nhập hàng nhiều món", icon: ArrowDownToLine },
+          { id: "expiry", label: `Hạn sử dụng (${batches.length})`, icon: CalendarClock },
           { id: "suppliers", label: `Nhà cung cấp (${suppliers.length})`, icon: Truck },
-          { id: "logs", label: "Lịch sử Nhập-Xuất", icon: History },
+          { id: "logs", label: "Lịch sử kho", icon: History },
         ].map((t) => {
           const Icon = t.icon;
           return (
             <button
               key={t.id}
               onClick={() => setSubTab(t.id as typeof subTab)}
-              className={`btn-press inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+              className={`btn-press inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition ${
                 subTab === t.id
                   ? "bg-blue-600 text-white shadow-xs"
                   : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
               }`}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="h-3.5 w-3.5" />
               {t.label}
             </button>
           );
         })}
       </div>
 
-      {/* TAB 1: DANH MỤC SẢN PHẨM & GIÁ VỐN / LÃI */}
+      {/* TAB 1: HÀNG HÓA PETSHOP */}
       {subTab === "products" && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-            <Filter className="h-4 w-4 text-blue-500" />
+          <div className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-900">
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm tên hàng, SKU..."
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
             <select
               value={catFilter}
               onChange={(e) => setCatFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             >
               <option value="all">Mọi nhóm hàng</option>
-              <option value="food">Thức ăn</option>
+              <option value="food">Thức ăn / Pate</option>
               <option value="medicine">Thuốc thú y</option>
               <option value="accessory">Phụ kiện</option>
               <option value="hygiene">Vệ sinh / Sữa tắm</option>
@@ -271,7 +400,7 @@ export default function InventoryView({
             <select
               value={stockFilter}
               onChange={(e) => setStockFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             >
               <option value="all">Mọi mức tồn</option>
               <option value="low">Sắp hết hàng</option>
@@ -280,39 +409,36 @@ export default function InventoryView({
           </div>
 
           <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-            <table className="w-full min-w-[720px] text-left text-xs">
+            <table className="w-full min-w-[680px] text-left text-xs">
               <thead className="border-b border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
                 <tr>
                   <th className="px-4 py-3 font-semibold">Sản phẩm / SKU</th>
                   <th className="px-4 py-3 font-semibold">Giá vốn</th>
                   <th className="px-4 py-3 font-semibold">Giá bán</th>
-                  <th className="px-4 py-3 font-semibold">Lãi gộp</th>
                   <th className="px-4 py-3 font-semibold">Tồn kho</th>
                   <th className="px-4 py-3 text-right font-semibold">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filteredProducts.map((p) => {
-                  const profit = p.sellPrice - p.costPrice;
                   const isLow = p.stockQty <= p.lowStockThreshold;
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                       <td className="px-4 py-3">
                         <p className="font-bold text-slate-900 dark:text-white">{p.name}</p>
                         <p className="text-[11px] text-slate-500">
-                          SKU: {p.sku} {p.barcode ? `• Barcode: ${p.barcode}` : ""}
+                          SKU: {p.sku} {p.barcode ? `• ${p.barcode}` : ""}
                         </p>
                       </td>
-                      <td className="px-4 py-3 font-medium">{formatVnd(p.costPrice)}</td>
-                      <td className="px-4 py-3 font-bold text-blue-600 dark:text-blue-400">
-                        {formatVnd(p.sellPrice)}
+                      <td className="whitespace-nowrap px-4 py-3 font-medium">
+                        {formatVnd(p.costPrice)}
                       </td>
-                      <td className="px-4 py-3 font-semibold text-emerald-600 dark:text-emerald-400">
-                        +{formatVnd(profit)}
+                      <td className="whitespace-nowrap px-4 py-3 font-bold text-blue-600 dark:text-blue-400">
+                        {formatVnd(p.sellPrice)}
                       </td>
                       <td className="px-4 py-3">
                         <span
-                          className={`rounded-full px-2.5 py-0.5 font-bold ${
+                          className={`whitespace-nowrap rounded-full px-2.5 py-0.5 font-bold ${
                             isLow
                               ? "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
                               : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
@@ -323,12 +449,6 @@ export default function InventoryView({
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">
-                          <button
-                            onClick={() => openQuickImport(p)}
-                            className="rounded-lg bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950 dark:text-emerald-300"
-                          >
-                            + Nhập
-                          </button>
                           <button
                             onClick={() => openEditProduct(p)}
                             className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -352,12 +472,261 @@ export default function InventoryView({
         </div>
       )}
 
-      {/* TAB 2: CẢNH BÁO HẠN SỬ DỤNG (DATE) */}
+      {/* TAB 2: QUẢN LÝ & ĐIỀU CHỈNH GIÁ DỊCH VỤ */}
+      {subTab === "services" && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Thêm mới hoặc điều chỉnh giá dịch vụ Spa, Khám bệnh, Tiêm Vaccine
+              và Thuốc chích — tự đồng bộ sang POS Bán hàng.
+            </p>
+            <button
+              onClick={openNewService}
+              className="btn-press inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+            >
+              <Plus className="h-4 w-4" />
+              Thêm dịch vụ
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {services.map((s) => (
+              <div
+                key={s.id}
+                className="card-interactive flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="whitespace-nowrap rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                      {SERVICE_CAT_LABELS[s.category]}
+                    </span>
+                    <span className="whitespace-nowrap text-xs text-slate-500">
+                      {s.durationMinutes} phút
+                    </span>
+                  </div>
+                  <h3 className="mt-2 text-sm font-bold text-slate-900 dark:text-white">
+                    {s.name}
+                  </h3>
+                  <p className="mt-1 text-base font-extrabold text-blue-600 dark:text-blue-400">
+                    {formatVnd(s.price)}
+                  </p>
+                </div>
+                <div className="mt-3 flex justify-end gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                  <button
+                    onClick={() => openEditService(s)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <Edit3 className="h-3 w-3" /> Sửa giá
+                  </button>
+                  <button
+                    onClick={() => onDeleteService(s.id)}
+                    className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: FORM LỚN NHẬP CÙNG LÚC NHIỀU SẢN PHẨM TỪ 1 NHÀ CUNG CẤP */}
+      {subTab === "import" && (
+        <form
+          onSubmit={handleSubmitMultiImport}
+          className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-6 dark:border-slate-800 dark:bg-slate-900"
+        >
+          <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Phiếu Nhập Hàng Nhiều Sản Phẩm
+              </h3>
+              <p className="text-xs text-slate-500">
+                Chọn 1 nhà cung cấp và thêm nhiều dòng hàng hóa cùng lúc kèm Mã
+                lô & Hạn sử dụng (Date).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={addImportRow}
+              className="btn-press inline-flex items-center gap-1.5 self-start rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+            >
+              <Plus className="h-4 w-4" />
+              Thêm dòng sản phẩm
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Nhà cung cấp
+              </label>
+              <select
+                value={impSupplierId}
+                onChange={(e) => setImpSupplierId(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                <option value="">— Chọn nhà cung cấp (tùy chọn) —</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.phone})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Ghi chú phiếu nhập
+              </label>
+              <input
+                value={impNotes}
+                onChange={(e) => setImpNotes(e.target.value)}
+                placeholder="VD: Đợt nhập hàng tháng 12, thanh toán chuyển khoản..."
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+          </div>
+
+          {/* Danh sách nhiều dòng sản phẩm nhập */}
+          <div className="space-y-3">
+            {importRows.map((row, idx) => (
+              <div
+                key={row.key}
+                className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-12 sm:items-end dark:border-slate-700 dark:bg-slate-800/50"
+              >
+                <div className="sm:col-span-4">
+                  <label className="text-[11px] font-semibold text-slate-500">
+                    #{idx + 1} Sản phẩm
+                  </label>
+                  <select
+                    value={row.productId}
+                    onChange={(e) => {
+                      const pid = e.target.value;
+                      const prod = products.find((p) => p.id === pid);
+                      updateImportRow(row.key, {
+                        productId: pid,
+                        costPrice: prod?.costPrice ?? row.costPrice,
+                      });
+                    }}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  >
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} (Tồn: {p.stockQty})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:col-span-4">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-500">
+                      SL nhập
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={row.qty}
+                      onChange={(e) =>
+                        updateImportRow(row.key, {
+                          qty: Math.max(1, Number(e.target.value) || 1),
+                        })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-500">
+                      Giá nhập (VNĐ)
+                    </label>
+                    <input
+                      type="number"
+                      value={row.costPrice}
+                      onChange={(e) =>
+                        updateImportRow(row.key, {
+                          costPrice: Number(e.target.value) || 0,
+                        })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:col-span-3">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-500">
+                      Mã lô
+                    </label>
+                    <input
+                      value={row.batchCode}
+                      onChange={(e) =>
+                        updateImportRow(row.key, { batchCode: e.target.value })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-500">
+                      HSD (Date)
+                    </label>
+                    <input
+                      type="date"
+                      value={row.expiryDate}
+                      onChange={(e) =>
+                        updateImportRow(row.key, { expiryDate: e.target.value })
+                      }
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between sm:col-span-1 sm:justify-end">
+                  <span className="text-xs font-bold text-blue-600 sm:hidden">
+                    {formatVnd(row.qty * row.costPrice)}
+                  </span>
+                  {importRows.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeImportRow(row.key)}
+                      className="rounded-lg p-2 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-col items-stretch justify-between gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center dark:border-slate-800">
+            <div>
+              <p className="text-xs text-slate-500">
+                Tổng {importRows.length} dòng sản phẩm
+              </p>
+              <p className="text-xl font-extrabold text-emerald-600 dark:text-emerald-400">
+                Tổng tiền nhập: {formatVnd(totalImportCost)}
+              </p>
+            </div>
+            <button
+              type="submit"
+              disabled={submitting || importRows.length === 0}
+              className="btn-press rounded-xl bg-emerald-600 px-6 py-3 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-40"
+            >
+              {submitting
+                ? "Đang nhập kho..."
+                : "Xác nhận Nhập toàn bộ phiếu vào Kho"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* TAB 4: CẢNH BÁO HẠN SỬ DỤNG */}
       {subTab === "expiry" && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="no-scrollbar flex gap-2 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
             {[
-              { id: "all", label: "Tất cả lô hàng" },
+              { id: "all", label: "Tất cả lô" },
               { id: "expired", label: "Đã hết hạn" },
               { id: "soon", label: "Sắp hết hạn (≤ 30 ngày)" },
               { id: "ok", label: "Còn hạn dài" },
@@ -365,7 +734,7 @@ export default function InventoryView({
               <button
                 key={f.id}
                 onClick={() => setExpiryFilter(f.id)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${
+                className={`shrink-0 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-semibold ${
                   expiryFilter === f.id
                     ? "bg-blue-600 text-white"
                     : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
@@ -378,8 +747,7 @@ export default function InventoryView({
 
           {filteredBatches.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500 dark:border-slate-700">
-              Chưa có lô hàng nào có hạn sử dụng. Khi bấm &quot;Tạo phiếu nhập
-              hàng&quot;, bạn nhập ngày HSD để hệ thống tự theo dõi cảnh báo!
+              Chưa có lô hàng nào có hạn sử dụng.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -404,11 +772,11 @@ export default function InventoryView({
                           {b.productName}
                         </p>
                         <p className="text-xs text-slate-500">
-                          Mã lô: {b.batchCode} • SL còn: {b.qtyRemaining}
+                          Lô: {b.batchCode} • SL: {b.qtyRemaining}
                         </p>
                       </div>
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold ${
+                        className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${
                           expired
                             ? "bg-rose-600 text-white"
                             : soon
@@ -420,8 +788,8 @@ export default function InventoryView({
                         {b.expiryDate
                           ? expired
                             ? `Quá hạn ${Math.abs(days!)} ngày`
-                            : `HSD: ${b.expiryDate} (${days} ngày)`
-                          : "Không giới hạn HSD"}
+                            : `HSD: ${b.expiryDate}`
+                          : "Không HSD"}
                       </span>
                     </div>
                   </div>
@@ -432,7 +800,7 @@ export default function InventoryView({
         </div>
       )}
 
-      {/* TAB 3: NHÀ CUNG CẤP */}
+      {/* TAB 5: NHÀ CUNG CẤP */}
       {subTab === "suppliers" && (
         <div className="space-y-4">
           <div className="flex justify-end">
@@ -446,8 +814,7 @@ export default function InventoryView({
           </div>
           {suppliers.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500 dark:border-slate-700">
-              Chưa có nhà cung cấp nào. Bấm &quot;Thêm nhà cung cấp&quot; để lưu
-              danh bạ đại lý thức ăn, thuốc thú y, vắc-xin.
+              Chưa có nhà cung cấp nào.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -466,15 +833,14 @@ export default function InventoryView({
         </div>
       )}
 
-      {/* TAB 4: LỊCH SỬ NHẬP - XUẤT KHO */}
+      {/* TAB 6: LỊCH SỬ KHO */}
       {subTab === "logs" && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-            <Filter className="h-4 w-4 text-blue-500" />
+          <div className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-900">
             <select
               value={logTypeFilter}
               onChange={(e) => setLogTypeFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             >
               <option value="all">Tất cả biến động</option>
               <option value="in">Chỉ Nhập kho (+)</option>
@@ -484,38 +850,37 @@ export default function InventoryView({
               type="date"
               value={logFromDate}
               onChange={(e) => setLogFromDate(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
-            <span className="text-xs text-slate-400">→</span>
             <input
               type="date"
               value={logToDate}
               onChange={(e) => setLogToDate(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </div>
 
           <div className="space-y-2.5">
             {filteredLogs.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500 dark:border-slate-700">
-                Chưa có lịch sử biến động kho khớp bộ lọc.
+                Chưa có lịch sử biến động kho.
               </div>
             ) : (
               filteredLogs.map((l) => (
                 <div
                   key={l.id}
-                  className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs dark:border-slate-800 dark:bg-slate-900"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs dark:border-slate-800 dark:bg-slate-900"
                 >
-                  <div>
-                    <p className="font-bold text-slate-900 dark:text-white">
+                  <div className="min-w-0">
+                    <p className="truncate font-bold text-slate-900 dark:text-white">
                       {l.productName}
                     </p>
-                    <p className="text-slate-500">
+                    <p className="truncate text-slate-500">
                       {l.createdAt} • {l.reason}
                     </p>
                   </div>
                   <span
-                    className={`rounded-full px-3 py-1 font-extrabold ${
+                    className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 font-extrabold ${
                       l.changeQty > 0
                         ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
                         : "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
@@ -530,11 +895,11 @@ export default function InventoryView({
         </div>
       )}
 
-      {/* Modal Thêm / Sửa Sản phẩm */}
+      {/* Modal Thêm / Sửa Hàng hóa */}
       <SpringModal
         open={openProdModal}
         onClose={() => setOpenProdModal(false)}
-        title={editingId ? "Chỉnh sửa sản phẩm" : "Thêm sản phẩm Petshop / Thuốc"}
+        title={editingId ? "Chỉnh sửa hàng hóa" : "Thêm hàng hóa Petshop / Thuốc"}
       >
         <form
           onSubmit={async (e) => {
@@ -560,115 +925,181 @@ export default function InventoryView({
           }}
           className="space-y-3"
         >
-          <div>
-            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Tên sản phẩm *
-            </label>
+          <input
+            required
+            value={pName}
+            onChange={(e) => setPName(e.target.value)}
+            placeholder="Tên sản phẩm *"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+          <div className="grid grid-cols-2 gap-3">
             <input
-              required
-              value={pName}
-              onChange={(e) => setPName(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              value={pSku}
+              onChange={(e) => setPSku(e.target.value)}
+              placeholder="Mã SKU"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+            <input
+              value={pBarcode}
+              onChange={(e) => setPBarcode(e.target.value)}
+              placeholder="Mã vạch Barcode"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <select
+              value={pCat}
+              onChange={(e) =>
+                setPCat(e.target.value as "food" | "accessory" | "medicine" | "hygiene")
+              }
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            >
+              <option value="food">Thức ăn / Pate</option>
+              <option value="medicine">Thuốc thú y</option>
+              <option value="accessory">Phụ kiện</option>
+              <option value="hygiene">Sữa tắm / Vệ sinh</option>
+            </select>
+            <input
+              value={pUnit}
+              onChange={(e) => setPUnit(e.target.value)}
+              placeholder="Đơn vị (gói, túi, chai)"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Mã SKU
-              </label>
-              <input
-                value={pSku}
-                onChange={(e) => setPSku(e.target.value)}
-                placeholder="FOOD-03"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Mã vạch (Barcode)
-              </label>
-              <input
-                value={pBarcode}
-                onChange={(e) => setPBarcode(e.target.value)}
-                placeholder="893..."
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Danh mục
-              </label>
-              <select
-                value={pCat}
-                onChange={(e) =>
-                  setPCat(e.target.value as "food" | "accessory" | "medicine" | "hygiene")
-                }
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              >
-                <option value="food">Thức ăn</option>
-                <option value="medicine">Thuốc thú y</option>
-                <option value="accessory">Phụ kiện</option>
-                <option value="hygiene">Vệ sinh / Sữa tắm</option>
-              </select>
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Đơn vị tính
-              </label>
-              <input
-                value={pUnit}
-                onChange={(e) => setPUnit(e.target.value)}
-                placeholder="túi, gói, chai, viên..."
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Giá vốn (VNĐ)
-              </label>
+              <label className="text-[11px] font-semibold text-slate-500">Giá vốn</label>
               <input
                 type="number"
                 value={pCost}
                 onChange={(e) => setPCost(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="mt-0.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
             <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Giá bán (VNĐ)
-              </label>
+              <label className="text-[11px] font-semibold text-slate-500">Giá bán</label>
               <input
                 type="number"
                 value={pSell}
                 onChange={(e) => setPSell(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="mt-0.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Tồn kho hiện tại
-              </label>
+              <label className="text-[11px] font-semibold text-slate-500">Tồn kho</label>
               <input
                 type="number"
                 value={pStock}
                 onChange={(e) => setPStock(e.target.value)}
+                className="mt-0.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-slate-500">Cảnh báo tồn ≤</label>
+              <input
+                type="number"
+                value={pLow}
+                onChange={(e) => setPLow(e.target.value)}
+                className="mt-0.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-press w-full rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+          >
+            Lưu hàng hóa
+          </button>
+        </form>
+      </SpringModal>
+
+      {/* Modal Thêm / Sửa Dịch vụ */}
+      <SpringModal
+        open={openSvcModal}
+        onClose={() => setOpenSvcModal(false)}
+        title={editingSvcId ? "Chỉnh sửa giá dịch vụ" : "Thêm dịch vụ mới"}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!sName.trim()) return;
+            setSubmitting(true);
+            try {
+              await onSaveService({
+                id: editingSvcId,
+                name: sName,
+                category: sCat,
+                price: Number(sPrice) || 0,
+                durationMinutes: Number(sDuration) || 30,
+              });
+              setOpenSvcModal(false);
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+          className="space-y-3"
+        >
+          <div>
+            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Tên dịch vụ *
+            </label>
+            <input
+              required
+              value={sName}
+              onChange={(e) => setSName(e.target.value)}
+              placeholder="VD: Cắt tỉa Poodle trên 5kg, Chích thuốc hạ sốt..."
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Phân nhóm (hiển thị đúng tab trên POS)
+            </label>
+            <select
+              value={sCat}
+              onChange={(e) =>
+                setSCat(
+                  e.target.value as
+                    | "clinic"
+                    | "vaccine"
+                    | "injection"
+                    | "spa"
+                    | "boarding"
+                )
+              }
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            >
+              <option value="spa">Dịch vụ Spa & Cắt tỉa</option>
+              <option value="clinic">Khám bệnh</option>
+              <option value="vaccine">Tiêm Vaccine / Tẩy giun</option>
+              <option value="injection">Thuốc chích & Điều trị</option>
+              <option value="boarding">Lưu chuồng</option>
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Giá dịch vụ (VNĐ) *
+              </label>
+              <input
+                type="number"
+                required
+                value={sPrice}
+                onChange={(e) => setSPrice(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
             <div>
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Cảnh báo khi tồn ≤
+                Thời lượng (phút)
               </label>
               <input
                 type="number"
-                value={pLow}
-                onChange={(e) => setPLow(e.target.value)}
+                value={sDuration}
+                onChange={(e) => setSDuration(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
@@ -678,135 +1109,7 @@ export default function InventoryView({
             disabled={submitting}
             className="btn-press w-full rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
           >
-            {submitting ? "Đang lưu..." : "Lưu sản phẩm"}
-          </button>
-        </form>
-      </SpringModal>
-
-      {/* Modal Phiếu Nhập Hàng + Hạn Sử Dụng */}
-      <SpringModal
-        open={openImportModal}
-        onClose={() => setOpenImportModal(false)}
-        title="Tạo Phiếu nhập hàng & Theo dõi Hạn sử dụng (Date)"
-      >
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const targetProd = products.find((p) => p.id === impProductId);
-            if (!targetProd) return;
-            setSubmitting(true);
-            try {
-              await onCreateImport({
-                supplierId: impSupplierId || undefined,
-                productId: targetProd.id,
-                currentStock: targetProd.stockQty,
-                qty: Number(impQty) || 1,
-                costPrice: Number(impCost) || targetProd.costPrice,
-                batchCode: impBatch,
-                expiryDate: impExpiry || undefined,
-                notes: impNotes,
-              });
-              setOpenImportModal(false);
-            } finally {
-              setSubmitting(false);
-            }
-          }}
-          className="space-y-3"
-        >
-          <div>
-            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Chọn sản phẩm nhập
-            </label>
-            <select
-              required
-              value={impProductId}
-              onChange={(e) => {
-                setImpProductId(e.target.value);
-                const p = products.find((x) => x.id === e.target.value);
-                if (p) setImpCost(String(p.costPrice));
-              }}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            >
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} (Hiện còn {p.stockQty} {p.unit})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Nhà cung cấp
-            </label>
-            <select
-              value={impSupplierId}
-              onChange={(e) => setImpSupplierId(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            >
-              <option value="">— Chọn nhà cung cấp (tùy chọn) —</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Số lượng nhập
-              </label>
-              <input
-                type="number"
-                required
-                min={1}
-                value={impQty}
-                onChange={(e) => setImpQty(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Giá nhập / đơn vị (VNĐ)
-              </label>
-              <input
-                type="number"
-                required
-                value={impCost}
-                onChange={(e) => setImpCost(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Mã lô hàng
-              </label>
-              <input
-                value={impBatch}
-                onChange={(e) => setImpBatch(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Hạn sử dụng (Date)
-              </label>
-              <input
-                type="date"
-                value={impExpiry}
-                onChange={(e) => setImpExpiry(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-            </div>
-          </div>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="btn-press w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
-          >
-            {submitting ? "Đang nhập kho..." : "Xác nhận Nhập kho & Lưu lô Date"}
+            {submitting ? "Đang lưu..." : "Lưu dịch vụ"}
           </button>
         </form>
       </SpringModal>
@@ -833,38 +1136,25 @@ export default function InventoryView({
           }}
           className="space-y-3"
         >
-          <div>
-            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Tên nhà cung cấp *
-            </label>
-            <input
-              required
-              value={supName}
-              onChange={(e) => setSupName(e.target.value)}
-              placeholder="VD: Công ty Thú y Zoetis / Đại lý Royal Canin"
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Số điện thoại
-            </label>
-            <input
-              value={supPhone}
-              onChange={(e) => setSupPhone(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Địa chỉ
-            </label>
-            <input
-              value={supAddr}
-              onChange={(e) => setSupAddr(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
-          </div>
+          <input
+            required
+            value={supName}
+            onChange={(e) => setSupName(e.target.value)}
+            placeholder="Tên nhà cung cấp *"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+          <input
+            value={supPhone}
+            onChange={(e) => setSupPhone(e.target.value)}
+            placeholder="Số điện thoại"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+          <input
+            value={supAddr}
+            onChange={(e) => setSupAddr(e.target.value)}
+            placeholder="Địa chỉ"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
           <button
             type="submit"
             className="btn-press w-full rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"

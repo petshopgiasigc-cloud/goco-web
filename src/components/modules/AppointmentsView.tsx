@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Calendar, Filter, Plus, UserCheck } from "lucide-react";
+import { Calendar, Filter, MapPin, Plus, UserCheck } from "lucide-react";
 import { Appointment, StaffMember } from "@/types/database";
 import { TIME_SLOTS } from "@/data/mockData";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
@@ -28,6 +28,8 @@ export default function AppointmentsView({
   );
   const [selectedStaffId, setSelectedStaffId] = useState(staff[0]?.id ?? "");
   const [selectedSlot, setSelectedSlot] = useState(TIME_SLOTS[0]);
+  const [mapLink, setMapLink] = useState("");
+  const [pickupAddress, setPickupAddress] = useState("");
 
   // Bộ lọc thời gian & thuộc tính
   const [filterDate, setFilterDate] = useState(() =>
@@ -66,11 +68,15 @@ export default function AppointmentsView({
       serviceName,
       category,
       status: "scheduled",
+      mapLink: mapLink.trim() || undefined,
+      pickupAddress: pickupAddress.trim() || undefined,
     });
 
     setCustomerName("");
     setPhone("");
     setPetName("");
+    setMapLink("");
+    setPickupAddress("");
     setIsModalOpen(false);
   };
 
@@ -103,9 +109,9 @@ export default function AppointmentsView({
         </button>
       </div>
 
-      {/* Thanh lọc theo ngày, nhóm dịch vụ & trạng thái */}
-      <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300">
+      {/* Thanh lọc gọn gàng trên cả Mobile & Desktop */}
+      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-3 sm:flex sm:flex-wrap sm:items-center dark:border-slate-800 dark:bg-slate-900">
+        <span className="col-span-2 inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 sm:col-span-1 dark:text-slate-300">
           <Filter className="h-4 w-4 text-blue-500" />
           Bộ lọc:
         </span>
@@ -113,12 +119,12 @@ export default function AppointmentsView({
           type="date"
           value={filterDate}
           onChange={(e) => setFilterDate(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold sm:w-auto dark:border-slate-700 dark:bg-slate-800 dark:text-white"
         />
         <select
           value={filterCategory}
           onChange={(e) => setFilterCategory(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium sm:w-auto dark:border-slate-700 dark:bg-slate-800 dark:text-white"
         >
           <option value="all">Mọi nhóm dịch vụ</option>
           <option value="clinic">Khám bệnh</option>
@@ -128,7 +134,7 @@ export default function AppointmentsView({
         <select
           value={filterStatus}
           onChange={(e) => setFilterStatus(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium sm:w-auto dark:border-slate-700 dark:bg-slate-800 dark:text-white"
         >
           <option value="all">Mọi trạng thái</option>
           <option value="scheduled">Đã hẹn</option>
@@ -141,7 +147,7 @@ export default function AppointmentsView({
             setFilterCategory("all");
             setFilterStatus("all");
           }}
-          className="ml-auto text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+          className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-600 hover:bg-blue-100 sm:ml-auto dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300"
         >
           Hôm nay
         </button>
@@ -236,6 +242,22 @@ export default function AppointmentsView({
                           <p className="mt-1 text-[11px] opacity-75">
                             {appt.customerName} • {appt.phone}
                           </p>
+                          {(appt.mapLink || appt.pickupAddress) && (
+                            <a
+                              href={
+                                appt.mapLink ||
+                                `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                                  appt.pickupAddress || ""
+                                )}`
+                              }
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-white/90 px-2 py-0.5 text-[10px] font-bold text-blue-700 shadow-2xs hover:bg-white dark:bg-slate-900/90 dark:text-blue-300"
+                            >
+                              <MapPin className="h-3 w-3 shrink-0" />
+                              Ghim Maps đưa đón
+                            </a>
+                          )}
                         </div>
                       ) : (
                         <button
@@ -374,6 +396,25 @@ export default function AppointmentsView({
               <option>Tắm vệ sinh & Sấy chải</option>
               <option>Combo Cắt tỉa Spa</option>
             </select>
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-blue-100 bg-blue-50/50 p-3 dark:border-blue-900/50 dark:bg-blue-950/20">
+            <label className="flex items-center gap-1.5 text-xs font-bold text-blue-700 dark:text-blue-300">
+              <MapPin className="h-3.5 w-3.5" />
+              Đưa đón thú cưng (Ghim Google Maps cho nhân viên)
+            </label>
+            <input
+              value={pickupAddress}
+              onChange={(e) => setPickupAddress(e.target.value)}
+              placeholder="Địa chỉ nhà khách (VD: 123 Nguyễn Trãi, Q1)"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+            <input
+              value={mapLink}
+              onChange={(e) => setMapLink(e.target.value)}
+              placeholder="Dán link Google Maps (https://maps.app.goo.gl/...)"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
           </div>
 
           <button

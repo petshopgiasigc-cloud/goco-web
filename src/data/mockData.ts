@@ -9,6 +9,7 @@ import {
   Product,
   ReminderItem,
   ServiceItem,
+  SpaStyleItem,
   StaffMember,
 } from "@/types/database";
 
@@ -53,9 +54,53 @@ export const INITIAL_SERVICES: ServiceItem[] = [
   { id: "sv-1", name: "Khám tổng quát", category: "clinic", price: 150000, durationMinutes: 30 },
   { id: "sv-2", name: "Tiêm Vaccine 7 bệnh (Chó)", category: "vaccine", price: 280000, durationMinutes: 30 },
   { id: "sv-3", name: "Tiêm Vaccine 4 bệnh (Mèo)", category: "vaccine", price: 260000, durationMinutes: 30 },
-  { id: "sv-4", name: "Tẩy giun & Nhỏ ve rận", category: "vaccine", price: 120000, durationMinutes: 15 },
-  { id: "sv-5", name: "Tắm vệ sinh & Sấy chải", category: "spa", price: 180000, durationMinutes: 60 },
-  { id: "sv-6", name: "Combo Cắt tỉa tạo kiểu Spa", category: "spa", price: 350000, durationMinutes: 90 },
+  { id: "sv-4", name: "Chích thuốc kháng sinh / hạ sốt", category: "injection", price: 90000, durationMinutes: 15 },
+  { id: "sv-5", name: "Tẩy giun & Nhỏ ve rận", category: "vaccine", price: 120000, durationMinutes: 15 },
+  { id: "sv-6", name: "Tắm vệ sinh & Sấy chải", category: "spa", price: 180000, durationMinutes: 60 },
+  { id: "sv-7", name: "Combo Cắt tỉa tạo kiểu Spa", category: "spa", price: 350000, durationMinutes: 90 },
+];
+
+export const INITIAL_SPA_STYLES: SpaStyleItem[] = [
+  {
+    id: "sp-1",
+    breed: "Poodle",
+    styleName: "Teddy Bear (Mặt gấu tròn)",
+    description: "Tỉa mặt tròn bông như gấu bông, chân ống suông, giữ ấm và cực kỳ dễ thương.",
+    estimatedPrice: 350000,
+    durationMinutes: 90,
+    imageUrl: "/spa-styles/poodle-teddy.jpg",
+    is3d: true,
+  },
+  {
+    id: "sp-2",
+    breed: "Phóc sóc (Pomeranian)",
+    styleName: "Kiểu Boo (Gấu bông tròn)",
+    description: "Cắt ngắn gọn toàn thân tạo dáng tròn xoe như chú gấu nhỏ, mát mẻ dễ chải lông.",
+    estimatedPrice: 320000,
+    durationMinutes: 75,
+    imageUrl: "/spa-styles/pom-boo.jpg",
+    is3d: true,
+  },
+  {
+    id: "sp-3",
+    breed: "Corgi",
+    styleName: "Tỉa mông trái đào (Peach Butt)",
+    description: "Tỉa gọn viền bụng, chân và tạo hình mông trái đào tròn căng đặc trưng của Corgi.",
+    estimatedPrice: 300000,
+    durationMinutes: 75,
+    imageUrl: "/spa-styles/corgi-peach.jpg",
+    is3d: true,
+  },
+  {
+    id: "sp-4",
+    breed: "Mèo Anh / Ba Tư",
+    styleName: "Cắt kiểu Sư tử (Lion Cut)",
+    description: "Cạo gọn lông thân chống rối/nóng, giữ bờm cổ tròn, tất chân và chóp đuôi cực ngầu.",
+    estimatedPrice: 350000,
+    durationMinutes: 90,
+    imageUrl: "/spa-styles/cat-lion.jpg",
+    is3d: true,
+  },
 ];
 
 export const TIME_SLOTS = [
