@@ -6,6 +6,8 @@ export interface StaffMember {
   role: StaffRole;
   phone: string;
   avatarColor: string;
+  baseSalary?: number;
+  commissionRate?: number;
 }
 
 export interface ServiceItem {
@@ -187,4 +189,14 @@ export interface MonthlyReport {
   appointments: number;
   revenueMillion: number;
   adSpendMillion: number;
+}
+
+export interface CashflowEntry {
+  id: string;
+  entryType: "income" | "expense";
+  category: string;
+  amount: number;
+  description: string;
+  entryDate: string;
+  entryDateIso: string; // YYYY-MM-DD
 }

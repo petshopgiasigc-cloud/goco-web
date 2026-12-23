@@ -34,6 +34,7 @@ import {
 import {
   Appointment,
   BoardingRoom,
+  CashflowEntry,
   Customer,
   CustomerPackage,
   InvoiceRecord,
@@ -55,12 +56,14 @@ import {
   checkInBoardingRoomInDb,
   checkoutUnifiedPosInDb,
   createAppointmentInDb,
+  createCashflowEntryInDb,
   createCustomerInDb,
   createCustomerPackageInDb,
   createMedicalRecordInDb,
   createPetInDb,
   createPurchaseImportInDb,
   createSupplierInDb,
+  deleteCashflowEntryInDb,
   deleteProductInDb,
   fetchAllGocopetData,
   saveProductInDb,
@@ -68,6 +71,7 @@ import {
   settleCustomerDebtInDb,
   updateBoardingRoomStatusInDb,
   updateReminderStatusInDb,
+  updateStaffCompensationInDb,
   uploadPetPhotoToStorage,
   usePackageSessionInDb,
 } from "@/lib/gocopetService";
@@ -126,6 +130,7 @@ export default function AppShell() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [batches, setBatches] = useState<ProductBatch[]>([]);
   const [inventoryLogs, setInventoryLogs] = useState<InventoryLogItem[]>([]);
+  const [cashflowEntries, setCashflowEntries] = useState<CashflowEntry[]>([]);
   const [reminders, setReminders] = useState<ReminderItem[]>(INITIAL_REMINDERS);
   const [invoices, setInvoices] = useState<InvoiceRecord[]>(INITIAL_INVOICES);
   const [packages, setPackages] = useState<CustomerPackage[]>(INITIAL_PACKAGES);
@@ -183,6 +188,7 @@ export default function AppShell() {
         setSuppliers(snap.suppliers);
         setBatches(snap.batches);
         setInventoryLogs(snap.inventoryLogs);
+        setCashflowEntries(snap.cashflowEntries);
         setReminders(snap.reminders);
         setInvoices(snap.invoices);
         setPackages(snap.packages);
@@ -803,6 +809,77 @@ export default function AppShell() {
     }
   };
 
+  // 9. Sổ Thu-Chi & Lương nhân viên (Giai đoạn 4)
+  const handleCreateCashflow = async (payload: {
+    entryType: "income" | "expense";
+    category: string;
+    amount: number;
+    description: string;
+    entryDate: string;
+  }) => {
+    if (!isLiveSupabase) {
+      setCashflowEntries((prev) => [
+        {
+          id: `cf-${Date.now()}`,
+          ...payload,
+          entryDate: new Date(payload.entryDate).toLocaleDateString("vi-VN"),
+          entryDateIso: payload.entryDate,
+        },
+        ...prev,
+      ]);
+      pushToast("Đã ghi phiếu Thu / Chi");
+      return;
+    }
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await createCashflowEntryInDb(supabase, payload);
+      await syncFromSupabase(false);
+      pushToast("Đã lưu phiếu Thu / Chi vào Supabase");
+    } catch {
+      pushToast("Lỗi lưu phiếu Thu / Chi.", "error");
+    }
+  };
+
+  const handleDeleteCashflow = async (id: string) => {
+    setCashflowEntries((prev) => prev.filter((c) => c.id !== id));
+    pushToast("Đã xóa phiếu Thu / Chi");
+    if (!isLiveSupabase) return;
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await deleteCashflowEntryInDb(supabase, id);
+    } catch {
+      pushToast("Lỗi xóa phiếu.", "error");
+    }
+  };
+
+  const handleUpdateStaffComp = async (
+    staffId: string,
+    baseSalary: number,
+    commissionRate: number
+  ) => {
+    setStaff((prev) =>
+      prev.map((s) =>
+        s.id === staffId ? { ...s, baseSalary, commissionRate } : s
+      )
+    );
+    pushToast("Đã cập nhật mức lương & hoa hồng nhân viên");
+    if (!isLiveSupabase) return;
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await updateStaffCompensationInDb(
+        supabase,
+        staffId,
+        baseSalary,
+        commissionRate
+      );
+    } catch {
+      pushToast("Lỗi cập nhật lương nhân viên.", "error");
+    }
+  };
+
   if (authChecking) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6 dark:bg-slate-950">
@@ -1107,7 +1184,16 @@ export default function AppShell() {
                 />
               )}
               {activeTab === "reports" && userRole === "admin" && (
-                <ReportsView />
+                <ReportsView
+                  invoices={invoices}
+                  products={products}
+                  appointments={appointments}
+                  staff={staff}
+                  cashflowEntries={cashflowEntries}
+                  onCreateCashflow={handleCreateCashflow}
+                  onDeleteCashflow={handleDeleteCashflow}
+                  onUpdateStaffComp={handleUpdateStaffComp}
+                />
               )}
             </PageTransition>
           )}

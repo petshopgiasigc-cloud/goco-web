@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   Appointment,
   BoardingRoom,
+  CashflowEntry,
   Customer,
   CustomerPackage,
   InvoiceRecord,
@@ -28,6 +29,7 @@ export interface GocopetSnapshot {
   suppliers: Supplier[];
   batches: ProductBatch[];
   inventoryLogs: InventoryLogItem[];
+  cashflowEntries: CashflowEntry[];
   reminders: ReminderItem[];
   invoices: InvoiceRecord[];
   packages: CustomerPackage[];
@@ -86,10 +88,13 @@ export async function fetchAllGocopetData(
     suppliersRes,
     batchesRes,
     invLogsRes,
+    cashflowRes,
   ] = await Promise.all([
     supabase
       .from("staff")
-      .select("id, user_id, full_name, role, phone, avatar_color")
+      .select(
+        "id, user_id, full_name, role, phone, avatar_color, base_salary, commission_rate"
+      )
       .eq("is_active", true)
       .order("created_at"),
     supabase
@@ -175,6 +180,11 @@ export async function fetchAllGocopetData(
       .select("id, product_id, change_qty, reason, created_at")
       .order("created_at", { ascending: false })
       .limit(100),
+    supabase
+      .from("cashflow_entries")
+      .select("id, entry_type, category, amount, description, entry_date")
+      .order("entry_date", { ascending: false })
+      .limit(200),
   ]);
 
   const rawStaff = staffRes.data ?? [];
@@ -184,6 +194,8 @@ export async function fetchAllGocopetData(
     role: s.role,
     phone: s.phone ?? "",
     avatarColor: s.avatar_color ?? "#0284c7",
+    baseSalary: Number(s.base_salary ?? 7000000),
+    commissionRate: Number(s.commission_rate ?? 10),
   }));
 
   const services: ServiceItem[] = (servicesRes.data ?? []).map((s) => ({
@@ -344,6 +356,16 @@ export async function fetchAllGocopetData(
     createdDateIso: toIsoDate(l.created_at),
   }));
 
+  const cashflowEntries: CashflowEntry[] = (cashflowRes.data ?? []).map((cf) => ({
+    id: cf.id,
+    entryType: cf.entry_type,
+    category: cf.category,
+    amount: Number(cf.amount ?? 0),
+    description: cf.description ?? "",
+    entryDate: formatDateVi(cf.entry_date),
+    entryDateIso: toIsoDate(cf.entry_date),
+  }));
+
   const reminders: ReminderItem[] = (remindersRes.data ?? []).map((r) => {
     const cus = customerMap.get(r.customer_id);
     const pet = r.pet_id ? petMap.get(r.pet_id) : undefined;
@@ -429,6 +451,7 @@ export async function fetchAllGocopetData(
     suppliers,
     batches,
     inventoryLogs,
+    cashflowEntries,
     reminders,
     invoices,
     packages,
@@ -953,6 +976,53 @@ export async function createPurchaseImportInDb(
       reason: `Nhập hàng ${orderCode}${payload.expiryDate ? ` (HSD: ${payload.expiryDate})` : ""}`,
     }),
   ]);
+}
+
+export async function createCashflowEntryInDb(
+  supabase: SupabaseClient,
+  payload: {
+    entryType: "income" | "expense";
+    category: string;
+    amount: number;
+    description: string;
+    entryDate: string; // YYYY-MM-DD
+  }
+) {
+  const { error } = await supabase.from("cashflow_entries").insert({
+    entry_type: payload.entryType,
+    category: payload.category,
+    amount: payload.amount,
+    description: payload.description.trim() || null,
+    entry_date: payload.entryDate,
+  });
+  if (error) throw error;
+}
+
+export async function deleteCashflowEntryInDb(
+  supabase: SupabaseClient,
+  entryId: string
+) {
+  const { error } = await supabase
+    .from("cashflow_entries")
+    .delete()
+    .eq("id", entryId);
+  if (error) throw error;
+}
+
+export async function updateStaffCompensationInDb(
+  supabase: SupabaseClient,
+  staffId: string,
+  baseSalary: number,
+  commissionRate: number
+) {
+  const { error } = await supabase
+    .from("staff")
+    .update({
+      base_salary: baseSalary,
+      commission_rate: commissionRate,
+    })
+    .eq("id", staffId);
+  if (error) throw error;
 }
 
 export async function updateReminderStatusInDb(
