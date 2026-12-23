@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { createClient as createSupabaseRawClient } from "@supabase/supabase-js";
 import { KeyRound, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { RolePermission, StaffMember, StaffRole } from "@/types/database";
-import { createClient } from "@/lib/supabase/client";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
 
 export const ALL_PERMISSION_TABS = [
@@ -102,9 +102,16 @@ export default function AdminPermissionsView({
     setCreating(true);
     setCreateNote(null);
     try {
-      const supabase = createClient();
-      if (supabase && password.length >= 6) {
-        const { error: signUpErr } = await supabase.auth.signUp({
+      const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const key =
+        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      if (url && key && password.length >= 6) {
+        // Dùng client tạm không lưu session để Admin không bị đăng xuất khi tạo nhân viên mới
+        const tempClient = createSupabaseRawClient(url, key, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const { error: signUpErr } = await tempClient.auth.signUp({
           email: email.trim(),
           password,
         });
