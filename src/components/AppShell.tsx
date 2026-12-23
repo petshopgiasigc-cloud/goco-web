@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   BarChart3,
   BellRing,
+  Boxes,
   CalendarClock,
   Home,
   LayoutDashboard,
@@ -36,13 +37,16 @@ import {
   Customer,
   CustomerPackage,
   InvoiceRecord,
+  InventoryLogItem,
   MedicalRecord,
   Product,
+  ProductBatch,
   ReminderItem,
   ServiceItem,
   ShopSettings,
   StaffMember,
   StaffRole,
+  Supplier,
 } from "@/types/database";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import {
@@ -55,7 +59,11 @@ import {
   createCustomerPackageInDb,
   createMedicalRecordInDb,
   createPetInDb,
+  createPurchaseImportInDb,
+  createSupplierInDb,
+  deleteProductInDb,
   fetchAllGocopetData,
+  saveProductInDb,
   saveShopSettingsInDb,
   settleCustomerDebtInDb,
   updateBoardingRoomStatusInDb,
@@ -75,17 +83,20 @@ import AppointmentsView from "@/components/modules/AppointmentsView";
 import CustomersPetsView from "@/components/modules/CustomersPetsView";
 import BoardingView from "@/components/modules/BoardingView";
 import PosInventoryView from "@/components/modules/PosInventoryView";
+import InventoryView from "@/components/modules/InventoryView";
 import RemindersView from "@/components/modules/RemindersView";
 import ReportsView from "@/components/modules/ReportsView";
 
+// 4 mục ưu tiên vận hành nhanh ở quầy + nhóm Mở rộng (Phần Thêm)
 const ALL_NAV_ITEMS = [
-  { id: "dashboard", label: "Tổng quan", short: "Tổng quan", icon: LayoutDashboard, adminOnly: false },
-  { id: "appointments", label: "Lịch hẹn", short: "Lịch hẹn", icon: CalendarClock, adminOnly: false },
-  { id: "customers", label: "Khách & Thú cưng", short: "Khách", icon: Users, adminOnly: false },
-  { id: "boarding", label: "Lưu chuồng", short: "Chuồng", icon: Home, adminOnly: false },
-  { id: "pos", label: "Bán hàng & Kho", short: "POS", icon: ShoppingBag, adminOnly: false },
-  { id: "reminders", label: "Nhắc hẹn", short: "Nhắc hẹn", icon: BellRing, adminOnly: false },
-  { id: "reports", label: "Báo cáo & Ads", short: "Báo cáo", icon: BarChart3, adminOnly: true },
+  { id: "dashboard", label: "Tổng quan", short: "Tổng quan", icon: LayoutDashboard, group: "primary", adminOnly: false },
+  { id: "pos", label: "POS Bán hàng", short: "Bán hàng", icon: ShoppingBag, group: "primary", adminOnly: false },
+  { id: "appointments", label: "Đặt lịch", short: "Đặt lịch", icon: CalendarClock, group: "primary", adminOnly: false },
+  { id: "customers", label: "Khách & Thú cưng", short: "Khách", icon: Users, group: "primary", adminOnly: false },
+  { id: "inventory", label: "Kho & Nhập hàng", short: "Kho", icon: Boxes, group: "more", adminOnly: false },
+  { id: "boarding", label: "Lưu chuồng", short: "Chuồng", icon: Home, group: "more", adminOnly: false },
+  { id: "reminders", label: "Nhắc hẹn", short: "Nhắc hẹn", icon: BellRing, group: "more", adminOnly: false },
+  { id: "reports", label: "Báo cáo & Ads", short: "Báo cáo", icon: BarChart3, group: "more", adminOnly: true },
 ];
 
 export default function AppShell() {
@@ -112,6 +123,9 @@ export default function AppShell() {
   );
   const [rooms, setRooms] = useState<BoardingRoom[]>(INITIAL_BOARDING_ROOMS);
   const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [batches, setBatches] = useState<ProductBatch[]>([]);
+  const [inventoryLogs, setInventoryLogs] = useState<InventoryLogItem[]>([]);
   const [reminders, setReminders] = useState<ReminderItem[]>(INITIAL_REMINDERS);
   const [invoices, setInvoices] = useState<InvoiceRecord[]>(INITIAL_INVOICES);
   const [packages, setPackages] = useState<CustomerPackage[]>(INITIAL_PACKAGES);
@@ -166,6 +180,9 @@ export default function AppShell() {
         setMedicalRecords(snap.medicalRecords);
         if (snap.rooms.length > 0) setRooms(snap.rooms);
         if (snap.products.length > 0) setProducts(snap.products);
+        setSuppliers(snap.suppliers);
+        setBatches(snap.batches);
+        setInventoryLogs(snap.inventoryLogs);
         setReminders(snap.reminders);
         setInvoices(snap.invoices);
         setPackages(snap.packages);
@@ -662,7 +679,108 @@ export default function AppShell() {
     }
   };
 
-  // 7. Nhắc hẹn khách cũ
+  // 7. Kho & Nhập hàng (Giai đoạn 3)
+  const handleSaveProduct = async (payload: {
+    id?: string;
+    sku: string;
+    barcode?: string;
+    name: string;
+    category: "food" | "accessory" | "medicine" | "hygiene";
+    costPrice: number;
+    sellPrice: number;
+    stockQty: number;
+    lowStockThreshold: number;
+    unit: string;
+  }) => {
+    if (!isLiveSupabase) {
+      if (payload.id) {
+        setProducts((prev) =>
+          prev.map((p) => (p.id === payload.id ? { ...p, ...payload } : p))
+        );
+      } else {
+        setProducts((prev) => [
+          { ...payload, id: `pr-${Date.now()}` },
+          ...prev,
+        ]);
+      }
+      pushToast(`Đã lưu sản phẩm "${payload.name}"`);
+      return;
+    }
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await saveProductInDb(supabase, payload);
+      await syncFromSupabase(false);
+      pushToast(`Đã lưu sản phẩm "${payload.name}" lên Supabase`);
+    } catch {
+      pushToast("Lỗi lưu sản phẩm (kiểm tra trùng SKU).", "error");
+    }
+  };
+
+  const handleDeleteProduct = async (productId: string) => {
+    setProducts((prev) => prev.filter((p) => p.id !== productId));
+    pushToast("Đã ẩn sản phẩm khỏi danh mục");
+    if (!isLiveSupabase) return;
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await deleteProductInDb(supabase, productId);
+    } catch {
+      pushToast("Lỗi xóa sản phẩm.", "error");
+    }
+  };
+
+  const handleCreateSupplier = async (payload: {
+    name: string;
+    phone: string;
+    address: string;
+  }) => {
+    if (!isLiveSupabase) {
+      setSuppliers((prev) => [{ id: `sup-${Date.now()}`, ...payload }, ...prev]);
+      pushToast(`Đã thêm nhà cung cấp "${payload.name}"`);
+      return;
+    }
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await createSupplierInDb(supabase, payload);
+      await syncFromSupabase(false);
+      pushToast(`Đã lưu nhà cung cấp "${payload.name}"`);
+    } catch {
+      pushToast("Lỗi thêm nhà cung cấp.", "error");
+    }
+  };
+
+  const handleCreateImport = async (payload: {
+    supplierId?: string;
+    productId: string;
+    currentStock: number;
+    qty: number;
+    costPrice: number;
+    batchCode: string;
+    expiryDate?: string;
+    notes?: string;
+  }) => {
+    setProducts((prev) =>
+      prev.map((p) =>
+        p.id === payload.productId
+          ? { ...p, stockQty: p.stockQty + payload.qty, costPrice: payload.costPrice }
+          : p
+      )
+    );
+    pushToast(`Đã nhập +${payload.qty} vào kho & lưu lô hạn sử dụng!`);
+    if (!isLiveSupabase) return;
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await createPurchaseImportInDb(supabase, payload);
+      await syncFromSupabase(false);
+    } catch {
+      pushToast("Lỗi tạo phiếu nhập hàng.", "error");
+    }
+  };
+
+  // 8. Nhắc hẹn khách cũ
   const handleUpdateReminderStatus = async (
     id: string,
     status: ReminderItem["status"]
@@ -707,7 +825,9 @@ export default function AppShell() {
   const navItems = ALL_NAV_ITEMS.filter(
     (item) => !item.adminOnly || userRole === "admin"
   );
-  const mobileQuickTabs = navItems.slice(0, 4);
+  const primaryNavItems = navItems.filter((item) => item.group === "primary");
+  const moreNavItems = navItems.filter((item) => item.group === "more");
+  const mobileQuickTabs = primaryNavItems;
   const dueCount = reminders.filter((r) => r.status === "due").length;
 
   return (
@@ -755,35 +875,69 @@ export default function AppShell() {
           </button>
         </div>
 
-        <nav className="flex-1 space-y-1 p-3">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setActiveTab(item.id);
-                  setMobileMenuOpen(false);
-                }}
-                className={`btn-press flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
-                  active
-                    ? "bg-blue-50 text-blue-700 shadow-2xs dark:bg-blue-950/70 dark:text-blue-300"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-                }`}
-              >
-                <span className="flex items-center gap-3">
-                  <Icon className="h-4 w-4" />
-                  {item.label}
-                </span>
-                {item.id === "reminders" && dueCount > 0 && (
-                  <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">
-                    {dueCount}
+        <nav className="flex-1 space-y-4 overflow-y-auto p-3">
+          <div className="space-y-1">
+            <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Vận hành chính
+            </p>
+            {primaryNavItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`btn-press flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
+                    active
+                      ? "bg-blue-50 text-blue-700 shadow-2xs dark:bg-blue-950/70 dark:text-blue-300"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+                  }`}
+                >
+                  <span className="flex items-center gap-3">
+                    <Icon className="h-4 w-4" />
+                    {item.label}
                   </span>
-                )}
-              </button>
-            );
-          })}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="space-y-1 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Quản lý thêm
+            </p>
+            {moreNavItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`btn-press flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
+                    active
+                      ? "bg-blue-50 text-blue-700 shadow-2xs dark:bg-blue-950/70 dark:text-blue-300"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+                  }`}
+                >
+                  <span className="flex items-center gap-3">
+                    <Icon className="h-4 w-4" />
+                    {item.label}
+                  </span>
+                  {item.id === "reminders" && dueCount > 0 && (
+                    <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">
+                      {dueCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </nav>
 
         <div className="space-y-2 border-t border-slate-100 p-4 dark:border-slate-800">
@@ -932,6 +1086,18 @@ export default function AppShell() {
                   onUsePackageSession={handleUsePackageSession}
                   onSettleDebt={handleSettleDebt}
                   onSaveShopSettings={handleSaveShopSettings}
+                />
+              )}
+              {activeTab === "inventory" && (
+                <InventoryView
+                  products={products}
+                  suppliers={suppliers}
+                  batches={batches}
+                  inventoryLogs={inventoryLogs}
+                  onSaveProduct={handleSaveProduct}
+                  onDeleteProduct={handleDeleteProduct}
+                  onCreateSupplier={handleCreateSupplier}
+                  onCreateImport={handleCreateImport}
                 />
               )}
               {activeTab === "reminders" && (

@@ -5,13 +5,16 @@ import {
   Customer,
   CustomerPackage,
   InvoiceRecord,
+  InventoryLogItem,
   MedicalRecord,
   Product,
+  ProductBatch,
   ReminderItem,
   ServiceItem,
   ShopSettings,
   StaffMember,
   StaffRole,
+  Supplier,
 } from "@/types/database";
 
 export interface GocopetSnapshot {
@@ -22,6 +25,9 @@ export interface GocopetSnapshot {
   medicalRecords: MedicalRecord[];
   rooms: BoardingRoom[];
   products: Product[];
+  suppliers: Supplier[];
+  batches: ProductBatch[];
+  inventoryLogs: InventoryLogItem[];
   reminders: ReminderItem[];
   invoices: InvoiceRecord[];
   packages: CustomerPackage[];
@@ -77,6 +83,9 @@ export async function fetchAllGocopetData(
     invoiceItemsRes,
     packagesRes,
     settingsRes,
+    suppliersRes,
+    batchesRes,
+    invLogsRes,
   ] = await Promise.all([
     supabase
       .from("staff")
@@ -122,7 +131,7 @@ export async function fetchAllGocopetData(
     supabase
       .from("products")
       .select(
-        "id, sku, barcode, name, category, sell_price, stock_qty, low_stock_threshold, unit"
+        "id, sku, barcode, name, category, cost_price, sell_price, stock_qty, low_stock_threshold, unit"
       )
       .eq("is_active", true)
       .order("name"),
@@ -153,6 +162,19 @@ export async function fetchAllGocopetData(
       .select("shop_name, phone, address, bank_code, bank_account, bank_owner")
       .eq("id", 1)
       .maybeSingle(),
+    supabase
+      .from("suppliers")
+      .select("id, name, phone, address")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("product_batches")
+      .select("id, product_id, batch_code, expiry_date, qty_remaining, cost_price")
+      .order("expiry_date", { ascending: true }),
+    supabase
+      .from("inventory_logs")
+      .select("id, product_id, change_qty, reason, created_at")
+      .order("created_at", { ascending: false })
+      .limit(100),
   ]);
 
   const rawStaff = staffRes.data ?? [];
@@ -285,10 +307,41 @@ export async function fetchAllGocopetData(
     barcode: p.barcode ?? undefined,
     name: p.name,
     category: p.category === "other" ? "accessory" : p.category,
+    costPrice: Number(p.cost_price ?? 0),
     sellPrice: Number(p.sell_price ?? 0),
     stockQty: Number(p.stock_qty ?? 0),
     lowStockThreshold: Number(p.low_stock_threshold ?? 5),
     unit: p.unit ?? "cái",
+  }));
+
+  const productMap = new Map(products.map((p) => [p.id, p]));
+
+  const suppliers: Supplier[] = (suppliersRes.data ?? []).map((s) => ({
+    id: s.id,
+    name: s.name,
+    phone: s.phone ?? "",
+    address: s.address ?? "",
+  }));
+
+  const batches: ProductBatch[] = (batchesRes.data ?? []).map((b) => ({
+    id: b.id,
+    productId: b.product_id,
+    productName: productMap.get(b.product_id)?.name ?? "Sản phẩm",
+    batchCode: b.batch_code ?? "LO-01",
+    expiryDate: b.expiry_date ? formatDateVi(b.expiry_date) : undefined,
+    expiryDateIso: b.expiry_date ? toIsoDate(b.expiry_date) : undefined,
+    qtyRemaining: Number(b.qty_remaining ?? 0),
+    costPrice: Number(b.cost_price ?? 0),
+  }));
+
+  const inventoryLogs: InventoryLogItem[] = (invLogsRes.data ?? []).map((l) => ({
+    id: l.id,
+    productId: l.product_id,
+    productName: productMap.get(l.product_id)?.name ?? "Sản phẩm",
+    changeQty: Number(l.change_qty ?? 0),
+    reason: l.reason,
+    createdAt: formatDateVi(l.created_at),
+    createdDateIso: toIsoDate(l.created_at),
   }));
 
   const reminders: ReminderItem[] = (remindersRes.data ?? []).map((r) => {
@@ -373,6 +426,9 @@ export async function fetchAllGocopetData(
     medicalRecords,
     rooms,
     products,
+    suppliers,
+    batches,
+    inventoryLogs,
     reminders,
     invoices,
     packages,
@@ -776,6 +832,127 @@ export async function saveShopSettingsInDb(
     updated_at: new Date().toISOString(),
   });
   if (error) throw error;
+}
+
+export async function saveProductInDb(
+  supabase: SupabaseClient,
+  payload: {
+    id?: string;
+    sku: string;
+    barcode?: string;
+    name: string;
+    category: "food" | "accessory" | "medicine" | "hygiene";
+    costPrice: number;
+    sellPrice: number;
+    stockQty: number;
+    lowStockThreshold: number;
+    unit: string;
+  }
+) {
+  if (payload.id) {
+    const { error } = await supabase
+      .from("products")
+      .update({
+        sku: payload.sku.trim() || null,
+        barcode: payload.barcode?.trim() || null,
+        name: payload.name.trim(),
+        category: payload.category,
+        cost_price: payload.costPrice,
+        sell_price: payload.sellPrice,
+        stock_qty: payload.stockQty,
+        low_stock_threshold: payload.lowStockThreshold,
+        unit: payload.unit.trim() || "cái",
+      })
+      .eq("id", payload.id);
+    if (error) throw error;
+    return;
+  }
+
+  const { error } = await supabase.from("products").insert({
+    sku: payload.sku.trim() || `SP-${Date.now().toString().slice(-4)}`,
+    barcode: payload.barcode?.trim() || null,
+    name: payload.name.trim(),
+    category: payload.category,
+    cost_price: payload.costPrice,
+    sell_price: payload.sellPrice,
+    stock_qty: payload.stockQty,
+    low_stock_threshold: payload.lowStockThreshold,
+    unit: payload.unit.trim() || "cái",
+  });
+  if (error) throw error;
+}
+
+export async function deleteProductInDb(
+  supabase: SupabaseClient,
+  productId: string
+) {
+  const { error } = await supabase
+    .from("products")
+    .update({ is_active: false })
+    .eq("id", productId);
+  if (error) throw error;
+}
+
+export async function createSupplierInDb(
+  supabase: SupabaseClient,
+  payload: { name: string; phone: string; address: string }
+) {
+  const { error } = await supabase.from("suppliers").insert({
+    name: payload.name.trim(),
+    phone: payload.phone.trim() || null,
+    address: payload.address.trim() || null,
+  });
+  if (error) throw error;
+}
+
+export async function createPurchaseImportInDb(
+  supabase: SupabaseClient,
+  payload: {
+    supplierId?: string;
+    productId: string;
+    currentStock: number;
+    qty: number;
+    costPrice: number;
+    batchCode: string;
+    expiryDate?: string;
+    notes?: string;
+  }
+) {
+  const orderCode = `PN-${Date.now().toString().slice(-6)}`;
+  const { data: po, error: poErr } = await supabase
+    .from("purchase_orders")
+    .insert({
+      order_code: orderCode,
+      supplier_id: payload.supplierId || null,
+      total_cost: payload.qty * payload.costPrice,
+      notes: payload.notes?.trim() || null,
+    })
+    .select("id")
+    .single();
+  if (poErr) throw poErr;
+
+  await Promise.all([
+    supabase.from("product_batches").insert({
+      product_id: payload.productId,
+      purchase_order_id: po.id,
+      batch_code: payload.batchCode.trim() || orderCode,
+      expiry_date: payload.expiryDate || null,
+      qty_remaining: payload.qty,
+      cost_price: payload.costPrice,
+    }),
+    supabase
+      .from("products")
+      .update({
+        stock_qty: payload.currentStock + payload.qty,
+        cost_price: payload.costPrice,
+      })
+      .eq("id", payload.productId),
+    supabase.from("inventory_logs").insert({
+      product_id: payload.productId,
+      change_qty: payload.qty,
+      reason: `Nhập hàng ${orderCode}${payload.expiryDate ? ` (HSD: ${payload.expiryDate})` : ""}`,
+    }),
+  ]);
 }
 
 export async function updateReminderStatusInDb(

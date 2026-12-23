@@ -90,10 +90,39 @@ export interface Product {
   barcode?: string;
   name: string;
   category: "food" | "accessory" | "medicine" | "hygiene";
+  costPrice: number;
   sellPrice: number;
   stockQty: number;
   lowStockThreshold: number;
   unit: string;
+}
+
+export interface Supplier {
+  id: string;
+  name: string;
+  phone: string;
+  address: string;
+}
+
+export interface ProductBatch {
+  id: string;
+  productId: string;
+  productName: string;
+  batchCode: string;
+  expiryDate?: string;
+  expiryDateIso?: string; // YYYY-MM-DD
+  qtyRemaining: number;
+  costPrice: number;
+}
+
+export interface InventoryLogItem {
+  id: string;
+  productId: string;
+  productName: string;
+  changeQty: number;
+  reason: string;
+  createdAt: string;
+  createdDateIso: string; // YYYY-MM-DD
 }
 
 export interface ReminderItem {

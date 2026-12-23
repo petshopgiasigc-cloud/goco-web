@@ -226,10 +226,10 @@ export default function DashboardView({
               </h3>
             </div>
             <button
-              onClick={() => onNavigate("pos")}
+              onClick={() => onNavigate("inventory")}
               className="text-xs font-semibold text-blue-600 hover:underline sm:text-sm dark:text-blue-400"
             >
-              Mở POS & Kho →
+              Mở Kho & Nhập hàng →
             </button>
           </div>
           <div className="mt-4 space-y-2.5">
