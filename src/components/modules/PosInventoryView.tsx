@@ -98,6 +98,7 @@ export default function PosInventoryView({
   const [goodsSubFilter, setGoodsSubFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [barcodeInput, setBarcodeInput] = useState("");
+  const [posLimit, setPosLimit] = useState(48);
 
   // Giỏ hàng
   const [lines, setLines] = useState<UnifiedPosLine[]>([]);
@@ -622,7 +623,7 @@ export default function PosInventoryView({
             Dịch vụ Spa & Cắt tỉa
           </h3>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {spaServices.map((svc) => {
+            {spaServices.slice(0, posLimit).map((svc) => {
               const qty = getQtyInCart(`svc-${svc.id}`);
               return (
                 <button
@@ -664,6 +665,16 @@ export default function PosInventoryView({
               );
             })}
           </div>
+          {filteredProducts.length > posLimit && (
+            <div className="flex justify-center pt-1">
+              <button
+                onClick={() => setPosLimit((prev) => prev + 48)}
+                className="btn-press rounded-xl border border-slate-200 bg-white px-5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                Xem thêm sản phẩm (đang hiện {posLimit}/{filteredProducts.length})
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -675,7 +686,7 @@ export default function PosInventoryView({
               Khám bệnh & Tiêm Vaccine
             </h3>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {clinicServices.map((svc) => {
+              {clinicServices.slice(0, posLimit).map((svc) => {
                 const qty = getQtyInCart(`svc-${svc.id}`);
                 return (
                   <button
@@ -728,7 +739,7 @@ export default function PosInventoryView({
               Thuốc chích & Điều trị
             </h3>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {injectionServices.map((svc) => {
+              {injectionServices.slice(0, posLimit).map((svc) => {
                 const qty = getQtyInCart(`svc-${svc.id}`);
                 return (
                   <button
@@ -780,7 +791,7 @@ export default function PosInventoryView({
             Hàng hóa Petshop (Thức ăn, Pate, Phụ kiện, Thuốc)
           </h3>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredProducts.map((product) => {
+            {filteredProducts.slice(0, posLimit).map((product) => {
               const isLow = product.stockQty <= product.lowStockThreshold;
               const qty = getQtyInCart(`prod-${product.id}`);
               return (
@@ -839,6 +850,16 @@ export default function PosInventoryView({
               );
             })}
           </div>
+          {filteredProducts.length > posLimit && (
+            <div className="flex justify-center pt-1">
+              <button
+                onClick={() => setPosLimit((prev) => prev + 48)}
+                className="btn-press rounded-xl border border-slate-200 bg-white px-5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                Xem thêm sản phẩm (đang hiện {posLimit}/{filteredProducts.length})
+              </button>
+            </div>
+          )}
         </div>
       )}
 

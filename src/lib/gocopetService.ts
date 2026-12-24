@@ -162,6 +162,28 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermission[] = [
   },
 ];
 
+/**
+ * Tải đủ toàn bộ dòng từ bảng có thể vượt quá giới hạn 1.000 dòng mặc định của Supabase PostgREST
+ */
+async function fetchAllPaginated<T>(
+  queryBuilder: (
+    from: number,
+    to: number
+  ) => PromiseLike<{ data: T[] | null; error: unknown }>
+): Promise<{ data: T[] }> {
+  const pageSize = 1000;
+  let from = 0;
+  const all: T[] = [];
+  while (true) {
+    const res = await queryBuilder(from, from + pageSize - 1);
+    const chunk = res.data ?? [];
+    all.push(...chunk);
+    if (chunk.length < pageSize) break;
+    from += pageSize;
+  }
+  return { data: all };
+}
+
 export async function fetchAllGocopetData(
   supabase: SupabaseClient,
   userId?: string,
@@ -206,11 +228,14 @@ export async function fetchAllGocopetData(
       .select(
         "id, customer_id, name, species, breed, weight_kg, allergies, photo_url"
       ),
-    supabase
-      .from("services")
-      .select("id, name, category, price, duration_minutes")
-      .eq("is_active", true)
-      .order("name"),
+    fetchAllPaginated((from, to) =>
+      supabase
+        .from("services")
+        .select("id, name, category, price, duration_minutes")
+        .eq("is_active", true)
+        .order("name")
+        .range(from, to)
+    ),
     supabase
       .from("appointments")
       .select(
@@ -233,13 +258,16 @@ export async function fetchAllGocopetData(
         "id, room_id, pet_id, customer_id, check_in_at, expected_check_out_at, feeding_notes, status"
       )
       .eq("status", "active"),
-    supabase
-      .from("products")
-      .select(
-        "id, sku, barcode, name, category, cost_price, sell_price, stock_qty, low_stock_threshold, unit"
-      )
-      .eq("is_active", true)
-      .order("name"),
+    fetchAllPaginated((from, to) =>
+      supabase
+        .from("products")
+        .select(
+          "id, sku, barcode, name, category, cost_price, sell_price, stock_qty, low_stock_threshold, unit"
+        )
+        .eq("is_active", true)
+        .order("name")
+        .range(from, to)
+    ),
     supabase
       .from("reminders")
       .select(
@@ -271,12 +299,15 @@ export async function fetchAllGocopetData(
       .from("suppliers")
       .select("id, name, phone, address")
       .order("created_at", { ascending: false }),
-    supabase
-      .from("product_batches")
-      .select(
-        "id, product_id, purchase_order_id, batch_code, expiry_date, qty_remaining, cost_price"
-      )
-      .order("expiry_date", { ascending: true }),
+    fetchAllPaginated((from, to) =>
+      supabase
+        .from("product_batches")
+        .select(
+          "id, product_id, purchase_order_id, batch_code, expiry_date, qty_remaining, cost_price"
+        )
+        .order("expiry_date", { ascending: true })
+        .range(from, to)
+    ),
     supabase
       .from("inventory_logs")
       .select("id, product_id, change_qty, reason, created_at")
