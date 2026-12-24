@@ -128,6 +128,17 @@ input[type="time"]::-webkit-date-and-time-value {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
+/* Vị trí thanh nổi phía trên Bottom Navigation Bar trên điện thoại (tính luôn safe-area iOS) */
+.bottom-above-nav {
+  bottom: calc(4.25rem + max(0.5rem, env(safe-area-inset-bottom)));
+}
+
+@media (min-width: 1024px) {
+  .bottom-above-nav {
+    bottom: 1rem;
+  }
+}
+
 /* Thanh lọc cuộn ngang mượt trên điện thoại, ẩn thanh cuộn xấu */
 .no-scrollbar::-webkit-scrollbar {
   display: none;

@@ -269,7 +269,7 @@ export default function CustomersPetsView({
   };
 
   return (
-    <div className="space-y-5 pb-24">
+    <div className="space-y-5 pb-44 lg:pb-24">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-white">
@@ -970,7 +970,7 @@ export default function CustomersPetsView({
 
       {/* THANH CỐ ĐỊNH DƯỚI ĐÁY CHO BÁC SĨ: GHI NHANH BỆNH ÁN & LỊCH SỬ VACCINE */}
       {selectedCustomer && (
-        <div className="fixed inset-x-0 bottom-[62px] z-30 px-3 lg:bottom-4 lg:left-64 lg:px-8">
+        <div className="bottom-above-nav fixed inset-x-0 z-30 px-3 lg:left-64 lg:px-8">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 rounded-2xl border border-violet-500/30 bg-slate-900/95 px-4 py-3 text-white shadow-xl backdrop-blur-md">
             <div className="min-w-0">
               <p className="truncate text-xs font-bold text-white">

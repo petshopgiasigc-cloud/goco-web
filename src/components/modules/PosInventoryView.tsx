@@ -322,7 +322,7 @@ export default function PosInventoryView({
     lines.find((l) => l.id === id)?.qty ?? 0;
 
   return (
-    <div className="space-y-4 pb-24">
+    <div className="space-y-4 pb-44 lg:pb-24">
       {/* 1. ĐẦU TRANG CỐ ĐỊNH: THÔNG TIN KHÁCH HÀNG + TAG ĐƠN + BỆNH ÁN */}
       <div className="glass-surface sticky top-16 z-20 rounded-2xl border border-slate-200/90 p-3.5 shadow-sm sm:p-4 dark:border-slate-800">
         <div className="flex flex-col gap-3">
@@ -881,11 +881,11 @@ export default function PosInventoryView({
       )}
 
       {/* 3. CUỐI TRANG CỐ ĐỊNH: THANH GIỎ HÀNG & THANH TOÁN */}
-      <div className="fixed inset-x-0 bottom-[62px] z-30 px-3 lg:bottom-4 lg:left-64 lg:px-8">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 rounded-2xl border border-blue-500/30 bg-slate-900/95 px-4 py-3 text-white shadow-xl backdrop-blur-md dark:border-blue-500/40 dark:bg-slate-900/95">
+      <div className="bottom-above-nav fixed inset-x-0 z-30 px-3 lg:left-64 lg:px-8">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2.5 rounded-2xl border border-blue-500/30 bg-slate-900/95 px-3 py-2.5 text-white shadow-xl backdrop-blur-md sm:gap-3 sm:px-4 sm:py-3 dark:border-blue-500/40 dark:bg-slate-900/95">
           <button
             onClick={() => openCartFlow(1)}
-            className="flex min-w-0 items-center gap-3 text-left"
+            className="flex min-w-0 items-center gap-2.5 text-left sm:gap-3"
           >
             <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600">
               <ShoppingCart className="h-5 w-5" />
@@ -896,12 +896,12 @@ export default function PosInventoryView({
               )}
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] text-slate-300">
+              <p className="truncate text-[11px] text-slate-300">
                 {totalQty > 0
-                  ? `${totalQty} món trong giỏ • Bấm sửa SL`
-                  : "Giỏ hàng đang trống"}
+                  ? `${totalQty} món • Bấm sửa SL`
+                  : "Giỏ hàng trống"}
               </p>
-              <p className="whitespace-nowrap text-base font-extrabold text-white">
+              <p className="whitespace-nowrap text-sm font-extrabold text-white sm:text-base">
                 {formatVnd(total)}
               </p>
             </div>
@@ -910,7 +910,7 @@ export default function PosInventoryView({
           <button
             disabled={lines.length === 0}
             onClick={() => openCartFlow(1)}
-            className="btn-press shrink-0 whitespace-nowrap rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-500 disabled:opacity-40 sm:px-5 sm:text-sm"
+            className="btn-press shrink-0 whitespace-nowrap rounded-xl bg-blue-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-500 disabled:opacity-40 sm:px-5 sm:text-sm"
           >
             {docType === "order" ? "Xem & Đặt hàng →" : "Giỏ hàng & Thanh toán →"}
           </button>
