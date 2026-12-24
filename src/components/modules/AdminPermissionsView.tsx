@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { createClient as createSupabaseRawClient } from "@supabase/supabase-js";
 import {
   Edit3,
   KeyRound,
@@ -146,6 +145,7 @@ export default function AdminPermissionsView({
     setCreating(true);
     setCreateNote(null);
     try {
+      const supabase = createClient();
       if (editingStaff) {
         await onUpdateStaffProfile(editingStaff.id, {
           fullName,
@@ -153,26 +153,67 @@ export default function AdminPermissionsView({
           phone,
           role,
         });
-      } else {
-        const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-        const key =
-          process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-        if (url && key && password.length >= 6) {
-          const tempClient = createSupabaseRawClient(url, key, {
-            auth: { persistSession: false, autoRefreshToken: false },
-          });
-          const { error: signUpErr } = await tempClient.auth.signUp({
-            email: email.trim(),
-            password,
-          });
-          if (signUpErr) {
+        // Nếu Admin có nhập mật khẩu mới khi Sửa → kích hoạt / đặt lại mật khẩu ngay trên Supabase Auth
+        if (supabase && password.trim().length >= 6) {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const token = sessionData.session?.access_token;
+          const { data: fnData, error: fnErr } = await supabase.functions.invoke(
+            "admin-create-user",
+            {
+              headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+              body: {
+                action: "set_password_only",
+                email: email.trim(),
+                password: password.trim(),
+                fullName,
+                phone,
+                role,
+              },
+            }
+          );
+          if (fnErr || fnData?.error) {
             setCreateNote(
-              `Đã lưu nhân viên vào bảng phân quyền. Lưu ý tạo Auth: ${signUpErr.message}`
+              `Lỗi đặt mật khẩu: ${fnData?.error ?? fnErr?.message}`
             );
+            return;
           }
+          setCreateNote(
+            `Đã kích hoạt & đặt mật khẩu mới cho ${email.trim()} — có thể đăng nhập ngay!`
+          );
         }
+      } else {
+        if (!supabase) {
+          setCreateNote("Chưa cấu hình kết nối Supabase.");
+          return;
+        }
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData.session?.access_token;
+        const { data: fnData, error: fnErr } = await supabase.functions.invoke(
+          "admin-create-user",
+          {
+            headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+            body: {
+              fullName: fullName.trim(),
+              email: email.trim(),
+              password: password.trim(),
+              phone: phone.trim(),
+              role,
+            },
+          }
+        );
+
+        if (fnErr || fnData?.error) {
+          setCreateNote(
+            `Không thể tạo tài khoản Auth: ${fnData?.error ?? fnErr?.message}`
+          );
+          return;
+        }
+
+        // Đồng bộ lại danh sách nhân viên (Edge Function đã tự lưu vào public.staff)
         await onCreateStaffAccount({ fullName, email, phone, role });
+        setCreateNote(
+          `Đã tạo & kích hoạt tài khoản ${email.trim()} thành công — đăng nhập được ngay lập tức!`
+        );
       }
       setEditingStaff(null);
       setFullName("");
@@ -433,22 +474,26 @@ export default function AdminPermissionsView({
                 className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-base disabled:opacity-60 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
-            {!editingStaff && (
-              <div>
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Mật khẩu khởi tạo (≥ 6 ký tự)
-                </label>
-                <input
-                  type="password"
-                  minLength={6}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••"
-                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                />
-              </div>
-            )}
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                {editingStaff
+                  ? "Đặt lại / Kích hoạt mật khẩu mới (tùy chọn, ≥ 6 ký tự)"
+                  : "Mật khẩu khởi tạo (≥ 6 ký tự) *"}
+              </label>
+              <input
+                type="password"
+                minLength={6}
+                required={!editingStaff}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={
+                  editingStaff
+                    ? "Để trống nếu giữ nguyên mật khẩu cũ"
+                    : "••••••"
+                }
+                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>

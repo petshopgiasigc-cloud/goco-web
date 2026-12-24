@@ -1286,30 +1286,9 @@ export default function AppShell() {
     phone: string;
     role: StaffRole;
   }) => {
-    if (!isLiveSupabase) {
-      setStaff((prev) => [
-        ...prev,
-        {
-          id: `st-${Date.now()}`,
-          fullName: payload.fullName,
-          email: payload.email,
-          phone: payload.phone,
-          role: payload.role,
-          avatarColor: "#2563eb",
-        },
-      ]);
-      pushToast(`Đã tạo tài khoản ${payload.fullName}`);
-      return;
-    }
-    const supabase = createClient();
-    if (!supabase) return;
-    try {
-      await createStaffRecordInDb(supabase, payload);
-      await syncFromSupabase(false);
-      pushToast(`Đã tạo tài khoản ${payload.fullName} (${payload.email})`);
-    } catch {
-      pushToast("Lỗi tạo tài khoản nhân viên.", "error");
-    }
+    // Edge Function admin-create-user đã tự tạo Auth User + lưu vào bảng public.staff
+    await syncFromSupabase(false);
+    pushToast(`Đã tạo & kích hoạt tài khoản ${payload.fullName} (${payload.email})`);
   };
 
   const handleUpdateStaffRole = async (staffId: string, role: StaffRole) => {
