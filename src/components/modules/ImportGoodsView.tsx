@@ -13,6 +13,7 @@ import { Product, PurchaseOrderRecord, Supplier } from "@/types/database";
 import { formatVnd } from "@/data/mockData";
 import SearchableAutocomplete from "@/components/ui/SearchableAutocomplete";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
+import MoneyInput from "@/components/ui/MoneyInput";
 
 interface ImportGoodsViewProps {
   products: Product[];
@@ -448,15 +449,14 @@ export default function ImportGoodsView({
                     <label className="mb-1 block text-[11px] font-semibold text-slate-500">
                       Giá nhập / ĐV (VNĐ)
                     </label>
-                    <input
-                      type="number"
+                    <MoneyInput
                       value={row.costPrice}
-                      onChange={(e) =>
+                      onValueChange={(val) =>
                         updateRow(row.key, {
-                          costPrice: Number(e.target.value) || 0,
+                          costPrice: val,
                         })
                       }
-                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-right text-sm font-bold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                     />
                   </div>
                 </div>

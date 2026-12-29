@@ -39,6 +39,7 @@ import { formatVnd } from "@/data/mockData";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
 import SearchableAutocomplete from "@/components/ui/SearchableAutocomplete";
 import BarcodeScannerModal from "@/components/ui/BarcodeScannerModal";
+import MoneyInput from "@/components/ui/MoneyInput";
 import { resolvePrescriptionTemplate } from "@/lib/prescriptionMatcher";
 import { postTelegramMessage } from "@/lib/telegramNotifier";
 
@@ -387,11 +388,11 @@ export default function PosInventoryView({
     lines.find((l) => l.id === id)?.qty ?? 0;
 
   return (
-    <div className="pb-44 lg:grid lg:grid-cols-12 lg:items-start lg:gap-5 lg:pb-8">
-      <div className="space-y-4 lg:col-span-7 xl:col-span-8">
-      {/* 1. ĐẦU TRANG CỐ ĐỊNH: THÔNG TIN KHÁCH HÀNG + TAG ĐƠN + BỆNH ÁN */}
-      <div className="glass-surface sticky top-16 z-20 rounded-2xl border border-slate-200/90 p-3.5 shadow-sm sm:p-4 dark:border-slate-800">
-        <div className="flex flex-col gap-3">
+    <div className="pb-44 lg:flex lg:items-start lg:gap-4 lg:pb-4">
+      <div className="min-w-0 flex-1 space-y-3.5">
+      {/* 1 & 2. ĐẦU TRANG CỐ ĐỊNH KHÔNG CHẠY KHI LĂN CHUỘT: KHÁCH HÀNG + TAG ĐƠN + TÌM KIẾM + TAG DANH MỤC */}
+      <div className="glass-surface sticky top-16 z-20 space-y-2.5 rounded-2xl border border-slate-200/90 p-3 shadow-sm sm:p-3.5 dark:border-slate-800">
+        <div className="flex flex-col gap-2.5">
           {/* Hàng 1: Tìm khách hàng (hoặc chọn Khách lẻ / Tạo khách mới ngay) + Cài VietQR */}
           <div className="flex items-center gap-2">
             <SearchableAutocomplete
@@ -610,10 +611,9 @@ export default function PosInventoryView({
             </div>
           )}
         </div>
-      </div>
 
-      {/* 2. PHẦN GIỮA: 1 Ô TÌM KIẾM GỘP MÃ VẠCH + NÚT QUÉT CAMERA & DANH SÁCH HÀNG HÓA / DỊCH VỤ */}
-      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        {/* TÌM KIẾM GỘP MÃ VẠCH + TAG DANH MỤC (CỐ ĐỊNH CHUNG TRONG KHUNG ĐẦU TRANG) */}
+        <div className="space-y-2 border-t border-slate-200/80 pt-2.5 dark:border-slate-800">
         <form onSubmit={handleUnifiedSearchSubmit} className="flex items-center gap-2">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -686,6 +686,7 @@ export default function PosInventoryView({
             ))}
           </div>
         )}
+        </div>
       </div>
 
       {/* Danh sách TOA THUỐC MẪU THÔNG MINH THEO CÂN NẶNG */}
@@ -1055,8 +1056,8 @@ export default function PosInventoryView({
       )}
       </div>
 
-      {/* 3A. PANEL GIỎ HÀNG CỐ ĐỊNH BÊN PHẢI CHO MÁY TÍNH (DESKTOP SPLIT-SCREEN) */}
-      <aside className="hidden lg:sticky lg:top-20 lg:col-span-5 lg:flex lg:max-h-[calc(100vh-6rem)] lg:flex-col lg:rounded-2xl lg:border lg:border-slate-200 lg:bg-white lg:shadow-sm xl:col-span-4 dark:border-slate-800 dark:bg-slate-900">
+      {/* 3A. PANEL GIỎ HÀNG FULL CHIỀU CAO & PHẦN CÒN LẠI CỦA MÀN HÌNH MÁY TÍNH */}
+      <aside className="hidden lg:sticky lg:top-[4.75rem] lg:flex lg:h-[calc(100vh-5.5rem)] lg:w-[370px] lg:shrink-0 lg:flex-col lg:rounded-2xl lg:border lg:border-slate-200 lg:bg-white lg:shadow-sm xl:w-[410px] 2xl:w-[460px] dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-white">
@@ -1112,15 +1113,10 @@ export default function PosInventoryView({
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1">
                     <span className="text-[10px] text-slate-400">Giá:</span>
-                    <input
-                      type="number"
-                      min={0}
-                      step={1000}
+                    <MoneyInput
                       value={line.unitPrice}
-                      onChange={(e) =>
-                        updateLinePrice(line.id, Number(e.target.value))
-                      }
-                      className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-blue-600 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-blue-400"
+                      onValueChange={(val) => updateLinePrice(line.id, val)}
+                      className="w-28 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right text-xs font-bold text-blue-600 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-blue-400"
                     />
                   </div>
                   <div className="flex items-center gap-1">
@@ -1191,16 +1187,27 @@ export default function PosInventoryView({
                   %
                 </button>
               </div>
-              <input
-                type="number"
-                min={0}
-                max={discountType === "percent" ? 100 : subtotal}
-                step={discountType === "percent" ? 1 : 5000}
-                value={discountValue || ""}
-                onChange={(e) => setDiscountValue(Number(e.target.value) || 0)}
-                placeholder={discountType === "percent" ? "0%" : "0đ"}
-                className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right text-xs font-bold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
+              {discountType === "amount" ? (
+                <MoneyInput
+                  value={discountValue}
+                  max={subtotal}
+                  allowEmptyZero
+                  onValueChange={(val) => setDiscountValue(val)}
+                  placeholder="0đ"
+                  className="w-28 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right text-xs font-bold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              ) : (
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={discountValue || ""}
+                  onChange={(e) => setDiscountValue(Number(e.target.value) || 0)}
+                  placeholder="0%"
+                  className="w-28 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right text-xs font-bold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              )}
             </div>
           </div>
 
@@ -1360,15 +1367,10 @@ export default function PosInventoryView({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5">
                         <span className="text-[11px] text-slate-500">Đơn giá:</span>
-                        <input
-                          type="number"
-                          min={0}
-                          step={1000}
+                        <MoneyInput
                           value={line.unitPrice}
-                          onChange={(e) =>
-                            updateLinePrice(line.id, Number(e.target.value))
-                          }
-                          className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-blue-600 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-blue-400"
+                          onValueChange={(val) => updateLinePrice(line.id, val)}
+                          className="w-28 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right text-xs font-bold text-blue-600 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-blue-400"
                         />
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
@@ -1466,20 +1468,27 @@ export default function PosInventoryView({
                 </div>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <input
-                  type="number"
-                  min={0}
-                  max={discountType === "percent" ? 100 : subtotal}
-                  step={discountType === "percent" ? 1 : 5000}
-                  value={discountValue || ""}
-                  onChange={(e) => setDiscountValue(Number(e.target.value) || 0)}
-                  placeholder={
-                    discountType === "percent"
-                      ? "Nhập % giảm (VD: 10)"
-                      : "Nhập số tiền giảm (VD: 50000)"
-                  }
-                  className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                />
+                {discountType === "amount" ? (
+                  <MoneyInput
+                    value={discountValue}
+                    max={subtotal}
+                    allowEmptyZero
+                    onValueChange={(val) => setDiscountValue(val)}
+                    placeholder="Nhập số tiền giảm (VD: 50.000)"
+                    className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-right text-xs font-bold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                ) : (
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={discountValue || ""}
+                    onChange={(e) => setDiscountValue(Number(e.target.value) || 0)}
+                    placeholder="Nhập % giảm (VD: 10)"
+                    className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                )}
                 {discountAmount > 0 && (
                   <span className="shrink-0 font-bold text-rose-600">
                     -{formatVnd(discountAmount)}

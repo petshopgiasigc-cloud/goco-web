@@ -1,4 +1,5 @@
 import { ShopSettings, TelegramEventConfig } from "@/types/database";
+import { formatVnd } from "@/data/mockData";
 
 function escHtml(text: string): string {
   return String(text || "")
@@ -8,7 +9,7 @@ function escHtml(text: string): string {
 }
 
 function fmtMoney(n: number): string {
-  return `${Math.round(n).toLocaleString("vi-VN")}đ`;
+  return formatVnd(n);
 }
 
 export async function postTelegramMessage(

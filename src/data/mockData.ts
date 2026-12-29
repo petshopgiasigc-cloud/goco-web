@@ -1,7 +1,13 @@
 import { SpaStyleItem } from "@/types/database";
 
+export function formatNumberDots(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
+  const sign = safe < 0 ? "-" : "";
+  return sign + Math.abs(safe).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
 export function formatVnd(amount: number): string {
-  return new Intl.NumberFormat("vi-VN").format(amount) + "đ";
+  return formatNumberDots(amount) + "đ";
 }
 
 export const TIME_SLOTS = [

@@ -1605,7 +1605,7 @@ export default function AppShell() {
 
       {/* Sidebar Desktop & Drawer Mobile */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-slate-200/80 bg-white/95 backdrop-blur-md transition-transform duration-200 lg:static lg:translate-x-0 dark:border-slate-800 dark:bg-slate-900/95 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r border-slate-200/80 bg-white/95 backdrop-blur-md transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 dark:border-slate-800 dark:bg-slate-900/95 ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -1881,7 +1881,13 @@ export default function AppShell() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 pb-24 lg:p-8 lg:pb-8">
+        <main
+          className={
+            activeTab === "pos"
+              ? "w-full flex-1 p-3 pb-24 lg:px-5 lg:py-4 lg:pb-4"
+              : "mx-auto w-full max-w-7xl flex-1 p-4 pb-24 lg:p-8 lg:pb-8"
+          }
+        >
           {initialLoading ? (
             <DashboardSkeleton />
           ) : (

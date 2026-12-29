@@ -26,6 +26,7 @@ import {
 } from "@/types/database";
 import { formatVnd } from "@/data/mockData";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
+import MoneyInput from "@/components/ui/MoneyInput";
 import { getWeightGroupedBaseServices } from "@/lib/prescriptionMatcher";
 
 interface InventoryViewProps {
@@ -1223,21 +1224,19 @@ export default function InventoryView({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-[11px] font-semibold text-slate-500">Giá vốn</label>
-              <input
-                type="number"
-                value={pCost}
-                onChange={(e) => setPCost(e.target.value)}
-                className="mt-0.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              <label className="text-[11px] font-semibold text-slate-500">Giá vốn (VNĐ)</label>
+              <MoneyInput
+                value={Number(pCost) || 0}
+                onValueChange={(val) => setPCost(String(val))}
+                className="mt-0.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
             <div>
-              <label className="text-[11px] font-semibold text-slate-500">Giá bán</label>
-              <input
-                type="number"
-                value={pSell}
-                onChange={(e) => setPSell(e.target.value)}
-                className="mt-0.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              <label className="text-[11px] font-semibold text-slate-500">Giá bán (VNĐ)</label>
+              <MoneyInput
+                value={Number(pSell) || 0}
+                onValueChange={(val) => setPSell(String(val))}
+                className="mt-0.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
           </div>
@@ -1339,12 +1338,13 @@ export default function InventoryView({
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                 Giá dịch vụ (VNĐ) *
               </label>
-              <input
-                type="number"
+              <MoneyInput
                 required
-                value={sPrice}
-                onChange={(e) => setSPrice(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                allowEmptyZero
+                value={Number(sPrice) || 0}
+                onValueChange={(val) => setSPrice(val ? String(val) : "")}
+                placeholder="150.000"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
             <div>

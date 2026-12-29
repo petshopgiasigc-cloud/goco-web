@@ -14,6 +14,7 @@ import {
 import { CashflowEntry, InvoiceRecord } from "@/types/database";
 import { formatVnd } from "@/data/mockData";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
+import MoneyInput from "@/components/ui/MoneyInput";
 
 interface CashbookViewProps {
   cashflowEntries: CashflowEntry[];
@@ -455,13 +456,13 @@ export default function CashbookView({
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                 Số tiền (VNĐ) *
               </label>
-              <input
-                type="number"
+              <MoneyInput
                 required
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="500000"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                allowEmptyZero
+                value={Number(amount) || 0}
+                onValueChange={(val) => setAmount(val ? String(val) : "")}
+                placeholder="500.000"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
             <div>
