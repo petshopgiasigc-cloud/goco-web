@@ -16,7 +16,7 @@ html {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   -webkit-text-size-adjust: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
@@ -27,7 +27,7 @@ body {
   transition: background-color 0.25s ease, color 0.25s ease;
   touch-action: manipulation;
   overscroll-behavior-y: none;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* Chặn tuyệt đối iOS/Android tự động zoom màn hình khi bấm nhập bàn phím (iOS yêu cầu >= 16px) */

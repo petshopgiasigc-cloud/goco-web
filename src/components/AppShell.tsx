@@ -1587,7 +1587,7 @@ export default function AppShell() {
   );
 
   return (
-    <div className="flex min-h-screen w-full max-w-[100vw] overflow-x-hidden bg-slate-100/70 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="flex min-h-screen w-full max-w-[100vw] overflow-x-clip bg-slate-100/70 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <ToastContainer
         toasts={toasts}
         onDismiss={(id) =>
