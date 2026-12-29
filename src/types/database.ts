@@ -222,6 +222,30 @@ export interface CustomerPackage {
   expiresAt?: string;
 }
 
+export interface PrescriptionTemplateItem {
+  itemType: "service_group" | "service" | "product";
+  /** Tên thuốc gốc (khi itemType = "service_group", VD: "GC Cefotaxime") hoặc tên món */
+  baseName: string;
+  /** ID dịch vụ hoặc sản phẩm cố định (khi không chia theo cân nặng) */
+  refId?: string;
+  qty: number;
+}
+
+export interface PrescriptionTemplate {
+  id: string;
+  name: string;
+  diseaseGroup: string;
+  notes?: string;
+  items: PrescriptionTemplateItem[];
+}
+
+export interface TelegramEventConfig {
+  invoice: boolean;
+  cashflow: boolean;
+  appointment: boolean;
+  low_stock: boolean;
+}
+
 export interface ShopSettings {
   shopName: string;
   phone: string;
@@ -229,6 +253,10 @@ export interface ShopSettings {
   bankCode: string;
   bankAccount: string;
   bankOwner: string;
+  telegramBotToken?: string;
+  telegramChatId?: string;
+  telegramEnabled?: boolean;
+  telegramEvents?: TelegramEventConfig;
 }
 
 export interface MonthlyReport {

@@ -8,13 +8,17 @@ import {
   CalendarClock,
   Edit3,
   History,
+  Minus,
   Plus,
   Scissors,
+  Syringe,
   Trash2,
   Truck,
 } from "lucide-react";
 import {
   InventoryLogItem,
+  PrescriptionTemplate,
+  PrescriptionTemplateItem,
   Product,
   ProductBatch,
   ServiceItem,
@@ -22,6 +26,7 @@ import {
 } from "@/types/database";
 import { formatVnd } from "@/data/mockData";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
+import { getWeightGroupedBaseServices } from "@/lib/prescriptionMatcher";
 
 interface InventoryViewProps {
   products: Product[];
@@ -29,6 +34,15 @@ interface InventoryViewProps {
   suppliers: Supplier[];
   batches: ProductBatch[];
   inventoryLogs: InventoryLogItem[];
+  prescriptionTemplates: PrescriptionTemplate[];
+  onSavePrescriptionTemplate: (payload: {
+    id?: string;
+    name: string;
+    diseaseGroup: string;
+    notes?: string;
+    items: PrescriptionTemplateItem[];
+  }) => Promise<void>;
+  onDeletePrescriptionTemplate: (id: string) => Promise<void>;
   onSaveProduct: (payload: {
     id?: string;
     sku: string;
@@ -84,6 +98,9 @@ export default function InventoryView({
   suppliers,
   batches,
   inventoryLogs,
+  prescriptionTemplates,
+  onSavePrescriptionTemplate,
+  onDeletePrescriptionTemplate,
   onSaveProduct,
   onDeleteProduct,
   onSaveService,
@@ -92,8 +109,72 @@ export default function InventoryView({
   onCreateMultiImport,
 }: InventoryViewProps) {
   const [subTab, setSubTab] = useState<
-    "products" | "services" | "import" | "expiry" | "suppliers" | "logs"
+    "products" | "services" | "prescriptions" | "import" | "expiry" | "suppliers" | "logs"
   >("products");
+
+  // Prescription Template Modal state
+  const [openRxModal, setOpenRxModal] = useState(false);
+  const [editingRxId, setEditingRxId] = useState<string | undefined>(undefined);
+  const [rxName, setRxName] = useState("");
+  const [rxGroup, setRxGroup] = useState("Nội khoa");
+  const [rxNotes, setRxNotes] = useState("");
+  const [rxItems, setRxItems] = useState<PrescriptionTemplateItem[]>([]);
+  const [rxPickerSource, setRxPickerSource] = useState<"service_group" | "service" | "product">("service_group");
+  const [rxPickerQuery, setRxPickerQuery] = useState("");
+  const weightGroupedServices = getWeightGroupedBaseServices(services);
+
+  const openNewRx = () => {
+    setEditingRxId(undefined);
+    setRxName("");
+    setRxGroup("Nội khoa");
+    setRxNotes("");
+    setRxItems([]);
+    setRxPickerQuery("");
+    setOpenRxModal(true);
+  };
+
+  const openEditRx = (tpl: PrescriptionTemplate) => {
+    setEditingRxId(tpl.id);
+    setRxName(tpl.name);
+    setRxGroup(tpl.diseaseGroup);
+    setRxNotes(tpl.notes ?? "");
+    setRxItems(tpl.items.map((it) => ({ ...it })));
+    setRxPickerQuery("");
+    setOpenRxModal(true);
+  };
+
+  const addRxItem = (item: PrescriptionTemplateItem) => {
+    setRxItems((prev) => {
+      const idx = prev.findIndex(
+        (x) =>
+          x.itemType === item.itemType &&
+          x.baseName === item.baseName &&
+          x.refId === item.refId
+      );
+      if (idx >= 0) {
+        return prev.map((x, i) => (i === idx ? { ...x, qty: x.qty + 1 } : x));
+      }
+      return [...prev, item];
+    });
+  };
+
+  const handleSubmitRx = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rxName.trim() || rxItems.length === 0) return;
+    setSubmitting(true);
+    try {
+      await onSavePrescriptionTemplate({
+        id: editingRxId,
+        name: rxName,
+        diseaseGroup: rxGroup,
+        notes: rxNotes,
+        items: rxItems,
+      });
+      setOpenRxModal(false);
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   // Filters
   const [search, setSearch] = useState("");
@@ -365,6 +446,7 @@ export default function InventoryView({
         {[
           { id: "products", label: `Hàng hóa (${products.length})`, icon: Boxes },
           { id: "services", label: `Dịch vụ (${services.length})`, icon: Scissors },
+          { id: "prescriptions", label: `Toa thuốc mẫu (${prescriptionTemplates.length})`, icon: Syringe },
           { id: "import", label: "Nhập hàng nhiều món", icon: ArrowDownToLine },
           { id: "expiry", label: `Hạn sử dụng (${batches.length})`, icon: CalendarClock },
           { id: "suppliers", label: `Nhà cung cấp (${suppliers.length})`, icon: Truck },
@@ -587,6 +669,103 @@ export default function InventoryView({
                 Xem thêm ({Math.min(60, filteredServices.length - svcLimit)} / còn{" "}
                 {filteredServices.length - svcLimit} dịch vụ)
               </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2B: TOA THUỐC MẪU THÔNG MINH THEO CÂN NẶNG */}
+      {subTab === "prescriptions" && (
+        <div className="space-y-4">
+          <div className="flex flex-col gap-2.5 rounded-2xl border border-violet-200/80 bg-violet-50/70 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-violet-900/60 dark:bg-violet-950/30">
+            <div>
+              <h3 className="text-sm font-bold text-violet-900 dark:text-violet-200">
+                Toa thuốc mẫu thông minh (Tự khớp giá theo cân nặng bé)
+              </h3>
+              <p className="text-xs text-violet-700/90 dark:text-violet-300/80">
+                Lưu sẵn phác đồ thuốc chích theo bệnh thường gặp. Khi bác sĩ bấm
+                chọn toa trên POS, hệ thống tự động khớp đúng mức giá theo kg của
+                bé chỉ trong 1 bấm!
+              </p>
+            </div>
+            <button
+              onClick={openNewRx}
+              className="btn-press inline-flex shrink-0 items-center gap-1.5 self-start whitespace-nowrap rounded-xl bg-violet-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-violet-700"
+            >
+              <Plus className="h-4 w-4" />
+              Tạo toa thuốc mẫu
+            </button>
+          </div>
+
+          {prescriptionTemplates.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">
+              <Syringe className="mx-auto h-8 w-8 text-violet-400" />
+              <p className="mt-2 text-sm font-bold text-slate-700 dark:text-slate-200">
+                Chưa có toa thuốc mẫu nào
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Bấm &quot;Tạo toa thuốc mẫu&quot; để lưu sẵn các toa hay dùng (VD:
+                Viêm phổi, Parvo/Tiêu chảy, Hậu phẫu triệt sản...).
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {prescriptionTemplates.map((tpl) => (
+                <div
+                  key={tpl.id}
+                  className="card-interactive flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="rounded-md bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                        {tpl.diseaseGroup}
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-400">
+                        {tpl.items.length} thuốc / DV
+                      </span>
+                    </div>
+                    <h4 className="mt-2 text-sm font-bold text-slate-900 dark:text-white">
+                      {tpl.name}
+                    </h4>
+                    {tpl.notes && (
+                      <p className="mt-0.5 text-xs italic text-slate-500">
+                        {tpl.notes}
+                      </p>
+                    )}
+                    <ul className="mt-2.5 space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                      {tpl.items.map((it, i) => (
+                        <li key={i} className="flex items-center justify-between gap-2">
+                          <span className="truncate">
+                            • {it.baseName}{" "}
+                            {it.itemType === "service_group" && (
+                              <span className="rounded bg-emerald-100 px-1 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                                Theo kg
+                              </span>
+                            )}
+                          </span>
+                          <span className="shrink-0 font-bold text-slate-500">
+                            x{it.qty}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="mt-3 flex justify-end gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                    <button
+                      onClick={() => openEditRx(tpl)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <Edit3 className="h-3 w-3" /> Sửa toa
+                    </button>
+                    <button
+                      onClick={() => onDeletePrescriptionTemplate(tpl.id)}
+                      className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -1186,6 +1365,275 @@ export default function InventoryView({
             className="btn-press w-full rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
           >
             {submitting ? "Đang lưu..." : "Lưu dịch vụ"}
+          </button>
+        </form>
+      </SpringModal>
+
+      {/* Modal Tạo / Sửa Toa thuốc mẫu */}
+      <SpringModal
+        open={openRxModal}
+        onClose={() => setOpenRxModal(false)}
+        title={editingRxId ? "Cập nhật Toa thuốc mẫu" : "Tạo Toa thuốc mẫu mới"}
+      >
+        <form onSubmit={handleSubmitRx} className="space-y-3.5">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Tên toa / Bệnh thường gặp *
+              </label>
+              <input
+                required
+                value={rxName}
+                onChange={(e) => setRxName(e.target.value)}
+                placeholder="VD: Toa Viêm phổi / Ho khạc"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Nhóm bệnh
+              </label>
+              <select
+                value={rxGroup}
+                onChange={(e) => setRxGroup(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                <option value="Nội khoa">Nội khoa</option>
+                <option value="Hô hấp">Hô hấp</option>
+                <option value="Tiêu hóa / Parvo">Tiêu hóa / Parvo</option>
+                <option value="Da liễu / Nấm">Da liễu / Nấm</option>
+                <option value="Hậu phẫu">Hậu phẫu / Triệt sản</option>
+                <option value="Tiết niệu / Thận">Tiết niệu / Thận</option>
+                <option value="Khác">Khác</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Ghi chú phác đồ / Liều dùng
+            </label>
+            <input
+              value={rxNotes}
+              onChange={(e) => setRxNotes(e.target.value)}
+              placeholder="VD: Chích ngày 1 lần trong 3-5 ngày, kết hợp giữ ấm..."
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+
+          {/* Bộ chọn thuốc / dịch vụ thêm vào toa */}
+          <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700 dark:bg-slate-800/50">
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-white p-1 dark:bg-slate-900">
+              {[
+                { id: "service_group", label: "Thuốc theo kg" },
+                { id: "service", label: "DV cố định" },
+                { id: "product", label: "Hàng hóa/Thuốc" },
+              ].map((src) => (
+                <button
+                  type="button"
+                  key={src.id}
+                  onClick={() => {
+                    setRxPickerSource(src.id as typeof rxPickerSource);
+                    setRxPickerQuery("");
+                  }}
+                  className={`rounded-md py-1.5 text-[11px] font-bold transition ${
+                    rxPickerSource === src.id
+                      ? "bg-violet-600 text-white"
+                      : "text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  {src.label}
+                </button>
+              ))}
+            </div>
+
+            <input
+              value={rxPickerQuery}
+              onChange={(e) => setRxPickerQuery(e.target.value)}
+              placeholder={
+                rxPickerSource === "service_group"
+                  ? "Tìm tên thuốc gốc (VD: Cefotaxime, Meloxicam, Dexa...)"
+                  : rxPickerSource === "service"
+                  ? "Tìm dịch vụ cố định (VD: Khám tổng quát, Phụ thu chích...)"
+                  : "Tìm thuốc bán lẻ / vật tư..."
+              }
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            />
+
+            <div className="max-h-36 space-y-1 overflow-y-auto pr-1">
+              {rxPickerSource === "service_group" &&
+                weightGroupedServices
+                  .filter(
+                    (g) =>
+                      !rxPickerQuery ||
+                      g.baseName.toLowerCase().includes(rxPickerQuery.toLowerCase())
+                  )
+                  .slice(0, 20)
+                  .map((g) => (
+                    <button
+                      type="button"
+                      key={g.baseName}
+                      onClick={() =>
+                        addRxItem({
+                          itemType: "service_group",
+                          baseName: g.baseName,
+                          qty: 1,
+                        })
+                      }
+                      className="flex w-full items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-left text-xs hover:bg-violet-50 dark:bg-slate-900 dark:hover:bg-violet-950/40"
+                    >
+                      <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
+                        + {g.baseName}
+                      </span>
+                      <span className="shrink-0 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                        {g.count} mức kg ({formatVnd(g.minPrice)}–{formatVnd(g.maxPrice)})
+                      </span>
+                    </button>
+                  ))}
+
+              {rxPickerSource === "service" &&
+                services
+                  .filter(
+                    (s) =>
+                      !rxPickerQuery ||
+                      s.name.toLowerCase().includes(rxPickerQuery.toLowerCase())
+                  )
+                  .slice(0, 20)
+                  .map((s) => (
+                    <button
+                      type="button"
+                      key={s.id}
+                      onClick={() =>
+                        addRxItem({
+                          itemType: "service",
+                          baseName: s.name,
+                          refId: s.id,
+                          qty: 1,
+                        })
+                      }
+                      className="flex w-full items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-left text-xs hover:bg-violet-50 dark:bg-slate-900 dark:hover:bg-violet-950/40"
+                    >
+                      <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
+                        + {s.name}
+                      </span>
+                      <span className="shrink-0 text-[11px] font-bold text-blue-600">
+                        {formatVnd(s.price)}
+                      </span>
+                    </button>
+                  ))}
+
+              {rxPickerSource === "product" &&
+                products
+                  .filter(
+                    (p) =>
+                      !rxPickerQuery ||
+                      p.name.toLowerCase().includes(rxPickerQuery.toLowerCase()) ||
+                      p.sku.toLowerCase().includes(rxPickerQuery.toLowerCase())
+                  )
+                  .slice(0, 20)
+                  .map((p) => (
+                    <button
+                      type="button"
+                      key={p.id}
+                      onClick={() =>
+                        addRxItem({
+                          itemType: "product",
+                          baseName: p.name,
+                          refId: p.id,
+                          qty: 1,
+                        })
+                      }
+                      className="flex w-full items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-left text-xs hover:bg-violet-50 dark:bg-slate-900 dark:hover:bg-violet-950/40"
+                    >
+                      <span className="truncate font-semibold text-slate-800 dark:text-slate-200">
+                        + {p.name}
+                      </span>
+                      <span className="shrink-0 text-[11px] font-bold text-blue-600">
+                        {formatVnd(p.sellPrice)}
+                      </span>
+                    </button>
+                  ))}
+            </div>
+          </div>
+
+          {/* Danh sách món đã thêm vào toa */}
+          <div>
+            <p className="mb-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
+              Danh sách thuốc trong toa ({rxItems.length} món) *
+            </p>
+            {rxItems.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 py-3 text-center text-xs text-slate-400 dark:border-slate-700">
+                Bấm chọn các thuốc/dịch vụ ở danh sách phía trên để thêm vào toa.
+              </p>
+            ) : (
+              <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                {rxItems.map((it, idx) => (
+                  <div
+                    key={`${it.itemType}-${it.baseName}-${idx}`}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-violet-200/80 bg-violet-50/50 px-3 py-1.5 text-xs dark:border-violet-900/50 dark:bg-violet-950/30"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <span className="font-bold text-slate-800 dark:text-white">
+                        {it.baseName}
+                      </span>
+                      {it.itemType === "service_group" && (
+                        <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                          Tự khớp kg
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRxItems((prev) =>
+                            prev
+                              .map((x, i) =>
+                                i === idx ? { ...x, qty: x.qty - 1 } : x
+                              )
+                              .filter((x) => x.qty > 0)
+                          )
+                        }
+                        className="rounded border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-800"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <span className="w-5 text-center font-bold">{it.qty}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRxItems((prev) =>
+                            prev.map((x, i) =>
+                              i === idx ? { ...x, qty: x.qty + 1 } : x
+                            )
+                          )
+                        }
+                        className="rounded border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-800"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRxItems((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="ml-1 text-rose-500"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting || rxItems.length === 0}
+            className="btn-press w-full rounded-xl bg-violet-600 py-2.5 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-40"
+          >
+            {submitting ? "Đang lưu..." : "Lưu Toa thuốc mẫu"}
           </button>
         </form>
       </SpringModal>

@@ -8,6 +8,8 @@ import {
   InvoiceRecord,
   InventoryLogItem,
   MedicalRecord,
+  PrescriptionTemplate,
+  PrescriptionTemplateItem,
   Product,
   ProductBatch,
   PurchaseOrderRecord,
@@ -38,6 +40,7 @@ export interface GocopetSnapshot {
   invoices: InvoiceRecord[];
   packages: CustomerPackage[];
   spaStyles: SpaStyleItem[];
+  prescriptionTemplates: PrescriptionTemplate[];
   rolePermissions: RolePermission[];
   shopSettings: ShopSettings;
   currentUserRole: StaffRole;
@@ -67,6 +70,15 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   bankCode: "MB",
   bankAccount: "0901234567",
   bankOwner: "GOCOPET CLINIC",
+  telegramBotToken: "",
+  telegramChatId: "",
+  telegramEnabled: false,
+  telegramEvents: {
+    invoice: true,
+    cashflow: true,
+    appointment: true,
+    low_stock: true,
+  },
 };
 
 /**
@@ -211,6 +223,7 @@ export async function fetchAllGocopetData(
     spaStylesRes,
     rolePermsRes,
     purchaseOrdersRes,
+    prescriptionsRes,
   ] = await Promise.all([
     supabase
       .from("staff")
@@ -292,7 +305,9 @@ export async function fetchAllGocopetData(
       .order("created_at", { ascending: false }),
     supabase
       .from("shop_settings")
-      .select("shop_name, phone, address, bank_code, bank_account, bank_owner")
+      .select(
+        "shop_name, phone, address, bank_code, bank_account, bank_owner, telegram_bot_token, telegram_chat_id, telegram_enabled, telegram_events"
+      )
       .eq("id", 1)
       .maybeSingle(),
     supabase
@@ -332,6 +347,11 @@ export async function fetchAllGocopetData(
       .select("id, order_code, supplier_id, total_cost, notes, created_at")
       .order("created_at", { ascending: false })
       .limit(100),
+    supabase
+      .from("prescription_templates")
+      .select("id, name, disease_group, notes, items")
+      .eq("is_active", true)
+      .order("name"),
   ]);
 
   const rawStaff = staffRes.data ?? [];
@@ -653,8 +673,27 @@ export async function fetchAllGocopetData(
           settingsRes.data.bank_account || DEFAULT_SHOP_SETTINGS.bankAccount,
         bankOwner:
           settingsRes.data.bank_owner || DEFAULT_SHOP_SETTINGS.bankOwner,
+        telegramBotToken: settingsRes.data.telegram_bot_token ?? "",
+        telegramChatId: settingsRes.data.telegram_chat_id ?? "",
+        telegramEnabled: Boolean(settingsRes.data.telegram_enabled),
+        telegramEvents: {
+          invoice: settingsRes.data.telegram_events?.invoice !== false,
+          cashflow: settingsRes.data.telegram_events?.cashflow !== false,
+          appointment: settingsRes.data.telegram_events?.appointment !== false,
+          low_stock: settingsRes.data.telegram_events?.low_stock !== false,
+        },
       }
     : DEFAULT_SHOP_SETTINGS;
+
+  const prescriptionTemplates: PrescriptionTemplate[] = (
+    prescriptionsRes.data ?? []
+  ).map((pt) => ({
+    id: pt.id,
+    name: pt.name,
+    diseaseGroup: pt.disease_group || "Nội khoa",
+    notes: pt.notes ?? undefined,
+    items: Array.isArray(pt.items) ? (pt.items as PrescriptionTemplateItem[]) : [],
+  }));
 
   const spaStyles: SpaStyleItem[] = (spaStylesRes.data ?? []).map((s) => ({
     id: s.id,
@@ -695,6 +734,7 @@ export async function fetchAllGocopetData(
     invoices,
     packages,
     spaStyles,
+    prescriptionTemplates,
     rolePermissions,
     shopSettings,
     currentUserRole,
@@ -1106,7 +1146,8 @@ export async function checkoutUnifiedPosInDb(
     docType: "invoice" | "order";
     serviceTag: "retail" | "medical" | "surgery" | "delivery";
     notes?: string;
-    discountPercent: number;
+    discountPercent?: number;
+    discountAmount?: number;
     paymentMethod: "cash" | "transfer" | "card";
     isDebt: boolean;
   }
@@ -1115,8 +1156,11 @@ export async function checkoutUnifiedPosInDb(
     (s, i) => s + i.unitPrice * i.qty,
     0
   );
-  const discountAmount = Math.round((subtotal * payload.discountPercent) / 100);
-  const totalAmount = subtotal - discountAmount;
+  const discountAmount =
+    typeof payload.discountAmount === "number"
+      ? Math.min(subtotal, Math.max(0, Math.round(payload.discountAmount)))
+      : Math.round((subtotal * (payload.discountPercent ?? 0)) / 100);
+  const totalAmount = Math.max(0, subtotal - discountAmount);
   const prefix = payload.docType === "order" ? "DH" : "HD";
   const invoiceCode = `${prefix}-${Date.now().toString().slice(-6)}`;
 
@@ -1424,8 +1468,60 @@ export async function saveShopSettingsInDb(
     bank_code: settings.bankCode,
     bank_account: settings.bankAccount,
     bank_owner: settings.bankOwner,
+    telegram_bot_token: settings.telegramBotToken ?? "",
+    telegram_chat_id: settings.telegramChatId ?? "",
+    telegram_enabled: Boolean(settings.telegramEnabled),
+    telegram_events: settings.telegramEvents ?? {
+      invoice: true,
+      cashflow: true,
+      appointment: true,
+      low_stock: true,
+    },
     updated_at: new Date().toISOString(),
   });
+  if (error) throw error;
+}
+
+export async function savePrescriptionTemplateInDb(
+  supabase: SupabaseClient,
+  payload: {
+    id?: string;
+    name: string;
+    diseaseGroup: string;
+    notes?: string;
+    items: PrescriptionTemplateItem[];
+  }
+) {
+  if (payload.id) {
+    const { error } = await supabase
+      .from("prescription_templates")
+      .update({
+        name: payload.name.trim(),
+        disease_group: payload.diseaseGroup.trim() || "Nội khoa",
+        notes: payload.notes?.trim() || null,
+        items: payload.items,
+      })
+      .eq("id", payload.id);
+    if (error) throw error;
+  } else {
+    const { error } = await supabase.from("prescription_templates").insert({
+      name: payload.name.trim(),
+      disease_group: payload.diseaseGroup.trim() || "Nội khoa",
+      notes: payload.notes?.trim() || null,
+      items: payload.items,
+    });
+    if (error) throw error;
+  }
+}
+
+export async function deletePrescriptionTemplateInDb(
+  supabase: SupabaseClient,
+  id: string
+) {
+  const { error } = await supabase
+    .from("prescription_templates")
+    .update({ is_active: false })
+    .eq("id", id);
   if (error) throw error;
 }
 

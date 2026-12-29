@@ -33,6 +33,8 @@ import {
   InvoiceRecord,
   InventoryLogItem,
   MedicalRecord,
+  PrescriptionTemplate,
+  PrescriptionTemplateItem,
   Product,
   ProductBatch,
   PurchaseOrderRecord,
@@ -67,12 +69,14 @@ import {
   deleteCustomerInDb,
   deleteMedicalRecordInDb,
   deletePetInDb,
+  deletePrescriptionTemplateInDb,
   deleteProductInDb,
   deleteServiceInDb,
   deleteSpaStyleInDb,
   deleteStaffInDb,
   deleteSupplierInDb,
   fetchAllGocopetData,
+  savePrescriptionTemplateInDb,
   saveProductInDb,
   saveRolePermissionsInDb,
   saveServiceInDb,
@@ -98,6 +102,13 @@ import {
   ToastMessage,
 } from "@/components/ui/MotionPrimitives";
 import LoginScreen from "@/components/LoginScreen";
+import {
+  formatAppointmentTelegramMessage,
+  formatCashflowTelegramMessage,
+  formatInvoiceTelegramMessage,
+  formatLowStockTelegramMessage,
+  postTelegramMessage,
+} from "@/lib/telegramNotifier";
 import DashboardView from "@/components/modules/DashboardView";
 import AppointmentsView from "@/components/modules/AppointmentsView";
 import CustomersPetsView from "@/components/modules/CustomersPetsView";
@@ -163,6 +174,9 @@ export default function AppShell() {
   const [reminders, setReminders] = useState<ReminderItem[]>([]);
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [spaStyles, setSpaStyles] = useState<SpaStyleItem[]>(INITIAL_SPA_STYLES);
+  const [prescriptionTemplates, setPrescriptionTemplates] = useState<
+    PrescriptionTemplate[]
+  >([]);
   const [rolePermissions, setRolePermissions] = useState<RolePermission[]>(
     DEFAULT_ROLE_PERMISSIONS
   );
@@ -238,6 +252,7 @@ export default function AppShell() {
         setReminders(snap.reminders);
         setInvoices(snap.invoices);
         if (snap.spaStyles.length > 0) setSpaStyles(snap.spaStyles);
+        setPrescriptionTemplates(snap.prescriptionTemplates);
         if (snap.rolePermissions.length > 0)
           setRolePermissions(snap.rolePermissions);
         setShopSettings(snap.shopSettings);
@@ -284,7 +299,7 @@ export default function AppShell() {
     };
   }, []);
 
-  // Tải dữ liệu thật + bật Realtime khi đã đăng nhập Supabase
+  // Tải dữ liệu thật + bật Realtime toàn hệ thống (debounce 400ms + đồng bộ khi quay lại tab)
   useEffect(() => {
     if (!isLiveSupabase) return;
     syncFromSupabase(true);
@@ -292,21 +307,52 @@ export default function AppShell() {
     const supabase = createClient();
     if (!supabase) return;
 
-    const channel = supabase
-      .channel("gocopet-live")
-      .on(
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleSync = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        syncFromSupabase(false);
+      }, 400);
+    };
+
+    const realtimeTables = [
+      "appointments",
+      "boarding_rooms",
+      "boarding_stays",
+      "invoices",
+      "customers",
+      "pets",
+      "products",
+      "services",
+      "cashflow_entries",
+      "reminders",
+      "purchase_orders",
+      "prescription_templates",
+      "medical_records",
+      "product_batches",
+      "shop_settings",
+    ];
+
+    let channel = supabase.channel("gocopet-live-all");
+    for (const tbl of realtimeTables) {
+      channel = channel.on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "appointments" },
-        () => syncFromSupabase(false)
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "boarding_rooms" },
-        () => syncFromSupabase(false)
-      )
-      .subscribe();
+        { event: "*", schema: "public", table: tbl },
+        scheduleSync
+      );
+    }
+    channel.subscribe();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        scheduleSync();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      document.removeEventListener("visibilitychange", handleVisibility);
       supabase.removeChannel(channel);
     };
   }, [isLiveSupabase, syncFromSupabase]);
@@ -328,6 +374,22 @@ export default function AppShell() {
     try {
       await createAppointmentInDb(supabase, item);
       await syncFromSupabase(false);
+      void postTelegramMessage(
+        shopSettings,
+        formatAppointmentTelegramMessage({
+          action: "created",
+          customerName: item.customerName,
+          phone: item.phone,
+          petName: item.petName,
+          petCount: item.petCount,
+          serviceName: item.serviceName,
+          date: item.appointmentDate,
+          timeSlot: item.timeSlot,
+          statusLabel: "Đã hẹn",
+          notes: item.notes,
+        }),
+        "appointment"
+      );
     } catch {
       pushToast("Lỗi lưu lịch hẹn lên Supabase.", "error");
     }
@@ -573,7 +635,8 @@ export default function AppShell() {
     docType: "invoice" | "order";
     serviceTag: "retail" | "medical" | "surgery" | "delivery";
     notes?: string;
-    discountPercent: number;
+    discountPercent?: number;
+    discountAmount: number;
     paymentMethod: "cash" | "transfer" | "card";
     isDebt: boolean;
     medicalRecord?: {
@@ -607,8 +670,8 @@ export default function AppShell() {
     }
 
     const subtotal = payload.lines.reduce((s, l) => s + l.unitPrice * l.qty, 0);
-    const discountAmount = Math.round((subtotal * payload.discountPercent) / 100);
-    const totalAmount = subtotal - discountAmount;
+    const discountAmount = Math.min(subtotal, Math.max(0, Math.round(payload.discountAmount)));
+    const totalAmount = Math.max(0, subtotal - discountAmount);
 
     if (!isLiveSupabase) {
       const cus = customers.find((c) => c.id === payload.customerId);
@@ -677,6 +740,56 @@ export default function AppShell() {
           ? `Đã tạo đơn ${inv.invoiceCode} (xem trong mục Hóa đơn & Đơn đặt)`
           : `Xuất hóa đơn ${inv.invoiceCode} thành công!`
       );
+
+      // Gửi thông báo Telegram Hóa đơn / Đơn đặt hàng
+      const cusName =
+        customers.find((c) => c.id === payload.customerId)?.fullName ??
+        "Khách lẻ";
+      const currentStaffName =
+        staff.find((s) => s.email?.toLowerCase() === userEmail?.toLowerCase())
+          ?.fullName ?? userEmail ?? undefined;
+
+      void postTelegramMessage(
+        shopSettings,
+        formatInvoiceTelegramMessage({
+          invoiceCode: inv.invoiceCode,
+          docType: payload.docType,
+          serviceTag: payload.serviceTag,
+          customerName: cusName,
+          items: payload.lines,
+          subtotal,
+          discountAmount,
+          totalAmount,
+          paymentMethod: payload.paymentMethod,
+          isDebt: payload.isDebt,
+          notes: payload.notes,
+          staffName: currentStaffName,
+        }),
+        "invoice"
+      );
+
+      // Cảnh báo Telegram nếu có sản phẩm sắp hết tồn kho sau khi bán
+      if (payload.docType === "invoice") {
+        const lowItems = payload.lines
+          .filter((l) => l.itemType === "product")
+          .map((l) => {
+            const p = products.find((x) => x.id === l.refId);
+            if (!p) return null;
+            const remaining = Math.max(0, p.stockQty - l.qty);
+            return remaining <= p.lowStockThreshold
+              ? { name: p.name, sku: p.sku, remaining, unit: p.unit }
+              : null;
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null);
+        if (lowItems.length > 0) {
+          void postTelegramMessage(
+            shopSettings,
+            formatLowStockTelegramMessage(lowItems),
+            "low_stock"
+          );
+        }
+      }
+
       return inv;
     } catch {
       pushToast("Lỗi lưu hóa đơn POS lên Supabase.", "error");
@@ -730,6 +843,36 @@ export default function AppShell() {
       pushToast(`Đã lưu dịch vụ "${payload.name}" lên Supabase`);
     } catch {
       pushToast("Lỗi lưu dịch vụ.", "error");
+    }
+  };
+
+  const handleSavePrescriptionTemplate = async (payload: {
+    id?: string;
+    name: string;
+    diseaseGroup: string;
+    notes?: string;
+    items: PrescriptionTemplateItem[];
+  }) => {
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await savePrescriptionTemplateInDb(supabase, payload);
+      await syncFromSupabase(false);
+      pushToast(`Đã lưu toa thuốc mẫu "${payload.name}"`);
+    } catch {
+      pushToast("Lỗi lưu toa thuốc mẫu.", "error");
+    }
+  };
+
+  const handleDeletePrescriptionTemplate = async (id: string) => {
+    setPrescriptionTemplates((prev) => prev.filter((t) => t.id !== id));
+    pushToast("Đã xóa toa thuốc mẫu");
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await deletePrescriptionTemplateInDb(supabase, id);
+    } catch {
+      pushToast("Lỗi xóa toa thuốc mẫu.", "error");
     }
   };
 
@@ -1003,6 +1146,17 @@ export default function AppShell() {
       await createCashflowEntryInDb(supabase, payload);
       await syncFromSupabase(false);
       pushToast("Đã lưu phiếu Thu / Chi vào Supabase");
+      const currentStaffName =
+        staff.find((s) => s.email?.toLowerCase() === userEmail?.toLowerCase())
+          ?.fullName ?? userEmail ?? undefined;
+      void postTelegramMessage(
+        shopSettings,
+        formatCashflowTelegramMessage({
+          ...payload,
+          staffName: currentStaffName,
+        }),
+        "cashflow"
+      );
     } catch {
       pushToast("Lỗi lưu phiếu Thu / Chi.", "error");
     }
@@ -1079,6 +1233,7 @@ export default function AppShell() {
     id: string,
     status: Appointment["status"]
   ) => {
+    const targetAppt = appointments.find((a) => a.id === id);
     setAppointments((prev) =>
       prev.map((a) => (a.id === id ? { ...a, status } : a))
     );
@@ -1087,6 +1242,30 @@ export default function AppShell() {
     if (!supabase) return;
     try {
       await updateAppointmentStatusInDb(supabase, id, status);
+      if (targetAppt) {
+        const labelMap: Record<Appointment["status"], string> = {
+          scheduled: "Đã hẹn",
+          picked_up: "Đã đón bé",
+          checked_in: "Đang làm",
+          completed: "Hoàn thành",
+        };
+        void postTelegramMessage(
+          shopSettings,
+          formatAppointmentTelegramMessage({
+            action: "status",
+            customerName: targetAppt.customerName,
+            phone: targetAppt.phone,
+            petName: targetAppt.petName,
+            petCount: targetAppt.petCount,
+            serviceName: targetAppt.serviceName,
+            date: targetAppt.appointmentDate,
+            timeSlot: targetAppt.timeSlot,
+            statusLabel: labelMap[status],
+            notes: targetAppt.notes,
+          }),
+          "appointment"
+        );
+      }
     } catch {
       pushToast("Lỗi cập nhật tiến độ.", "error");
     }
@@ -1759,6 +1938,7 @@ export default function AppShell() {
                 <PosInventoryView
                   products={products}
                   services={services}
+                  prescriptionTemplates={prescriptionTemplates}
                   rooms={rooms}
                   customers={customers}
                   staff={staff}
@@ -1796,6 +1976,9 @@ export default function AppShell() {
                   suppliers={suppliers}
                   batches={batches}
                   inventoryLogs={inventoryLogs}
+                  prescriptionTemplates={prescriptionTemplates}
+                  onSavePrescriptionTemplate={handleSavePrescriptionTemplate}
+                  onDeletePrescriptionTemplate={handleDeletePrescriptionTemplate}
                   onSaveProduct={handleSaveProduct}
                   onDeleteProduct={handleDeleteProduct}
                   onSaveService={handleSaveService}

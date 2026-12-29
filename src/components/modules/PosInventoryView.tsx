@@ -3,7 +3,6 @@
 import { useState } from "react";
 import {
   AlertCircle,
-  Barcode,
   CheckCircle2,
   ClipboardList,
   CreditCard,
@@ -13,10 +12,14 @@ import {
   Printer,
   QrCode,
   Receipt,
+  ScanBarcode,
+  Search,
+  Send,
   Settings,
   ShoppingBag,
   ShoppingCart,
   Stethoscope,
+  Syringe,
   Trash2,
   User,
   Wallet,
@@ -25,6 +28,7 @@ import {
   BoardingRoom,
   Customer,
   InvoiceRecord,
+  PrescriptionTemplate,
   Product,
   ServiceItem,
   ShopSettings,
@@ -34,10 +38,14 @@ import { UnifiedPosLine } from "@/lib/gocopetService";
 import { formatVnd } from "@/data/mockData";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
 import SearchableAutocomplete from "@/components/ui/SearchableAutocomplete";
+import BarcodeScannerModal from "@/components/ui/BarcodeScannerModal";
+import { resolvePrescriptionTemplate } from "@/lib/prescriptionMatcher";
+import { postTelegramMessage } from "@/lib/telegramNotifier";
 
 interface PosInventoryViewProps {
   products: Product[];
   services: ServiceItem[];
+  prescriptionTemplates: PrescriptionTemplate[];
   rooms: BoardingRoom[];
   customers: Customer[];
   staff: StaffMember[];
@@ -48,7 +56,8 @@ interface PosInventoryViewProps {
     docType: "invoice" | "order";
     serviceTag: "retail" | "medical" | "surgery" | "delivery";
     notes?: string;
-    discountPercent: number;
+    discountPercent?: number;
+    discountAmount: number;
     paymentMethod: "cash" | "transfer" | "card";
     isDebt: boolean;
     medicalRecord?: {
@@ -75,6 +84,7 @@ interface PosInventoryViewProps {
 export default function PosInventoryView({
   products,
   services,
+  prescriptionTemplates,
   rooms,
   customers,
   staff,
@@ -93,11 +103,12 @@ export default function PosInventoryView({
 
   // Phần giữa: Danh mục hàng hóa & dịch vụ
   const [activeCat, setActiveCat] = useState<
-    "all" | "spa" | "clinic" | "injection" | "goods" | "boarding"
+    "all" | "prescriptions" | "spa" | "clinic" | "injection" | "goods" | "boarding"
   >("all");
   const [goodsSubFilter, setGoodsSubFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [barcodeInput, setBarcodeInput] = useState("");
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [rxWeightKg, setRxWeightKg] = useState<number>(4);
   const [posLimit, setPosLimit] = useState(48);
 
   // Giỏ hàng
@@ -106,12 +117,15 @@ export default function PosInventoryView({
   const [checkoutStep, setCheckoutStep] = useState<1 | 2>(1);
 
   // Thanh toán & Bệnh án
-  const [discountPercent, setDiscountPercent] = useState(0);
+  const [discountType, setDiscountType] = useState<"percent" | "amount">("amount");
+  const [discountValue, setDiscountValue] = useState<number>(0);
   const [paymentMethod, setPaymentMethod] = useState<
     "cash" | "transfer" | "card"
   >("cash");
   const [isDebt, setIsDebt] = useState(false);
   const [orderNotes, setOrderNotes] = useState("");
+  const [tgTesting, setTgTesting] = useState(false);
+  const [tgTestMsg, setTgTestMsg] = useState<string | null>(null);
 
   // Form Bệnh án khi chọn Khám bệnh / có dịch vụ khám
   const [saveMedical, setSaveMedical] = useState(true);
@@ -192,10 +206,16 @@ export default function PosInventoryView({
     );
   };
 
-  const handleBarcodeSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = barcodeInput.trim().toLowerCase();
-    if (!code) return;
+  const updateLinePrice = (id: string, nextPrice: number) => {
+    const clean = Math.max(0, Number.isFinite(nextPrice) ? Math.round(nextPrice) : 0);
+    setLines((prev) =>
+      prev.map((line) => (line.id === id ? { ...line, unitPrice: clean } : line))
+    );
+  };
+
+  const applyScannedOrEnteredCode = (rawCode: string): boolean => {
+    const code = rawCode.trim().toLowerCase();
+    if (!code) return false;
     const found = products.find(
       (p) =>
         p.barcode?.toLowerCase() === code || p.sku.toLowerCase() === code
@@ -209,14 +229,57 @@ export default function PosInventoryView({
         unitPrice: found.sellPrice,
         currentStock: found.stockQty,
       });
-      setBarcodeInput("");
+      return true;
+    }
+    return false;
+  };
+
+  const handleUnifiedSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (applyScannedOrEnteredCode(searchQuery)) {
+      setSearchQuery("");
+    }
+  };
+
+  // Lấy cân nặng hiệu lực cho Toa thuốc mẫu (ưu tiên cân nặng của bé đang chọn)
+  const selectedPet =
+    selectedCustomer?.pets.find((p) => p.id === medPetId) ??
+    selectedCustomer?.pets[0];
+  const effectiveWeightKg =
+    selectedPet && selectedPet.weightKg > 0 ? selectedPet.weightKg : rxWeightKg;
+
+  const applyPrescriptionTemplate = (tpl: PrescriptionTemplate) => {
+    const resolved = resolvePrescriptionTemplate(
+      tpl,
+      effectiveWeightKg,
+      services,
+      products
+    );
+    if (resolved.length === 0) return;
+    setLines((prev) => {
+      const next = [...prev];
+      for (const item of resolved) {
+        const idx = next.findIndex((l) => l.id === item.id);
+        if (idx >= 0) {
+          next[idx] = { ...next[idx], qty: next[idx].qty + item.qty };
+        } else {
+          next.push(item);
+        }
+      }
+      return next;
+    });
+    if (serviceTag === "retail") {
+      setServiceTag("medical");
     }
   };
 
   const totalQty = lines.reduce((s, l) => s + l.qty, 0);
   const subtotal = lines.reduce((s, l) => s + l.unitPrice * l.qty, 0);
-  const discountAmount = Math.round((subtotal * discountPercent) / 100);
-  const total = subtotal - discountAmount;
+  const discountAmount =
+    discountType === "percent"
+      ? Math.round((subtotal * Math.min(100, Math.max(0, discountValue))) / 100)
+      : Math.min(subtotal, Math.max(0, Math.round(discountValue)));
+  const total = Math.max(0, subtotal - discountAmount);
 
   const qrMemo = encodeURIComponent(
     `GOCOPET ${Date.now().toString().slice(-4)}`
@@ -255,7 +318,8 @@ export default function PosInventoryView({
         docType,
         serviceTag,
         notes: orderNotes,
-        discountPercent,
+        discountPercent: discountType === "percent" ? discountValue : 0,
+        discountAmount,
         paymentMethod,
         isDebt,
         medicalRecord: shouldSaveMedical
@@ -273,7 +337,7 @@ export default function PosInventoryView({
       });
 
       setLines([]);
-      setDiscountPercent(0);
+      setDiscountValue(0);
       setIsDebt(false);
       setOrderNotes("");
       setMedDiagnosis("");
@@ -323,7 +387,8 @@ export default function PosInventoryView({
     lines.find((l) => l.id === id)?.qty ?? 0;
 
   return (
-    <div className="space-y-4 pb-44 lg:pb-24">
+    <div className="pb-44 lg:grid lg:grid-cols-12 lg:items-start lg:gap-5 lg:pb-8">
+      <div className="space-y-4 lg:col-span-7 xl:col-span-8">
       {/* 1. ĐẦU TRANG CỐ ĐỊNH: THÔNG TIN KHÁCH HÀNG + TAG ĐƠN + BỆNH ÁN */}
       <div className="glass-surface sticky top-16 z-20 rounded-2xl border border-slate-200/90 p-3.5 shadow-sm sm:p-4 dark:border-slate-800">
         <div className="flex flex-col gap-3">
@@ -547,30 +612,37 @@ export default function PosInventoryView({
         </div>
       </div>
 
-      {/* 2. PHẦN GIỮA: TÌM KIẾM, QUÉT MÃ VẠCH & DANH SÁCH HÀNG HÓA / DỊCH VỤ */}
+      {/* 2. PHẦN GIỮA: 1 Ô TÌM KIẾM GỘP MÃ VẠCH + NÚT QUÉT CAMERA & DANH SÁCH HÀNG HÓA / DỊCH VỤ */}
       <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <form onSubmit={handleBarcodeSubmit} className="relative">
-            <Barcode className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-blue-500" />
+        <form onSubmit={handleUnifiedSearchSubmit} className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <input
-              value={barcodeInput}
-              onChange={(e) => setBarcodeInput(e.target.value)}
-              placeholder="Quét mã vạch / SKU + Enter..."
-              className="w-full rounded-xl border border-blue-200 bg-blue-50/40 py-2 pl-9 pr-3 text-xs focus:border-blue-500 focus:outline-none sm:text-sm dark:border-blue-900 dark:bg-blue-950/30 dark:text-white"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPosLimit(48);
+              }}
+              placeholder="Tìm dịch vụ, thuốc, hàng hóa hoặc quét mã vạch / SKU (+ Enter)..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-xs focus:border-blue-500 focus:bg-white focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
-          </form>
-          <input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm dịch vụ Spa, khám, thuốc chích, hàng hóa..."
-            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-500 focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-          />
-        </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setScannerOpen(true)}
+            title="Quét mã vạch bằng Camera"
+            className="btn-press inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+          >
+            <ScanBarcode className="h-4 w-4" />
+            <span className="hidden sm:inline">Quét mã</span>
+          </button>
+        </form>
 
         {/* Thanh danh mục cuộn ngang gọn gàng không tràn */}
         <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {[
             { id: "all", label: "Tất cả" },
+            { id: "prescriptions", label: `Toa thuốc mẫu (${prescriptionTemplates.length})` },
             { id: "spa", label: "Dịch vụ Spa" },
             { id: "clinic", label: "Khám bệnh & Vaccine" },
             { id: "injection", label: "Thuốc chích" },
@@ -615,6 +687,87 @@ export default function PosInventoryView({
           </div>
         )}
       </div>
+
+      {/* Danh sách TOA THUỐC MẪU THÔNG MINH THEO CÂN NẶNG */}
+      {(activeCat === "all" || activeCat === "prescriptions") &&
+        prescriptionTemplates.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400">
+                <Syringe className="h-3.5 w-3.5" />
+                Toa thuốc mẫu (Tự khớp giá theo cân nặng: {effectiveWeightKg}kg)
+              </h3>
+              <div className="flex items-center gap-1 text-[11px]">
+                <span className="text-slate-500">Cân nặng bé:</span>
+                <select
+                  value={rxWeightKg}
+                  onChange={(e) => setRxWeightKg(Number(e.target.value))}
+                  className="rounded-lg border border-violet-200 bg-white px-2 py-0.5 text-xs font-bold text-violet-700 dark:border-violet-800 dark:bg-slate-800 dark:text-violet-300"
+                >
+                  <option value={1.5}>&lt; 2 kg</option>
+                  <option value={3}>2 - 4 kg</option>
+                  <option value={6}>4 - 8 kg</option>
+                  <option value={10}>8 - 12 kg</option>
+                  <option value={15}>12 - 17 kg</option>
+                  <option value={20}>17 - 22 kg</option>
+                  <option value={25}>22 - 29 kg</option>
+                  <option value={32}>29 - 36 kg</option>
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {prescriptionTemplates
+                .filter(
+                  (t) =>
+                    !searchQuery ||
+                    t.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                    t.diseaseGroup.toLowerCase().includes(searchQuery.toLowerCase())
+                )
+                .map((tpl) => {
+                  const previewLines = resolvePrescriptionTemplate(
+                    tpl,
+                    effectiveWeightKg,
+                    services,
+                    products
+                  );
+                  const estTotal = previewLines.reduce(
+                    (sum, l) => sum + l.unitPrice * l.qty,
+                    0
+                  );
+                  return (
+                    <div
+                      key={tpl.id}
+                      className="card-interactive flex flex-col justify-between rounded-2xl border border-violet-200/90 bg-gradient-to-br from-white to-violet-50/40 p-3.5 dark:border-violet-900/60 dark:from-slate-900 dark:to-violet-950/20"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="rounded-md bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                            {tpl.diseaseGroup}
+                          </span>
+                          <span className="text-xs font-extrabold text-violet-700 dark:text-violet-300">
+                            {formatVnd(estTotal)}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-sm font-bold text-slate-900 dark:text-white">
+                          {tpl.name}
+                        </p>
+                        <p className="mt-1 line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400">
+                          {previewLines.map((l) => `${l.itemName} (x${l.qty})`).join(" • ")}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => applyPrescriptionTemplate(tpl)}
+                        className="btn-press mt-2.5 w-full rounded-xl bg-violet-600 py-1.5 text-xs font-bold text-white hover:bg-violet-700"
+                      >
+                        + Thêm cả toa ({previewLines.length} món) vào giỏ
+                      </button>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        )}
 
       {/* Danh sách nhóm Dịch vụ Spa */}
       {(activeCat === "all" || activeCat === "spa") && spaServices.length > 0 && (
@@ -900,9 +1053,241 @@ export default function PosInventoryView({
           </div>
         </div>
       )}
+      </div>
 
-      {/* 3. CUỐI TRANG CỐ ĐỊNH: THANH GIỎ HÀNG & THANH TOÁN */}
-      <div className="bottom-above-nav fixed inset-x-0 z-30 px-3 lg:left-64 lg:px-8">
+      {/* 3A. PANEL GIỎ HÀNG CỐ ĐỊNH BÊN PHẢI CHO MÁY TÍNH (DESKTOP SPLIT-SCREEN) */}
+      <aside className="hidden lg:sticky lg:top-20 lg:col-span-5 lg:flex lg:max-h-[calc(100vh-6rem)] lg:flex-col lg:rounded-2xl lg:border lg:border-slate-200 lg:bg-white lg:shadow-sm xl:col-span-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-white">
+              <ShoppingCart className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                {docType === "order" ? "Đơn đặt hàng / Mổ" : "Giỏ hàng thanh toán"}
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                {selectedCustomer?.fullName ?? "Khách lẻ"} • {totalQty} món
+              </p>
+            </div>
+          </div>
+          {lines.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setLines([])}
+              className="rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+            >
+              Xóa giỏ
+            </button>
+          )}
+        </div>
+
+        {/* Danh sách món đã chọn — sửa giá & SL trực tiếp */}
+        <div className="flex-1 space-y-2 overflow-y-auto p-3">
+          {lines.length === 0 ? (
+            <div className="py-12 text-center">
+              <ShoppingCart className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
+              <p className="mt-2 text-xs font-medium text-slate-400">
+                Bấm chọn sản phẩm, dịch vụ hoặc Toa thuốc bên trái để thêm vào giỏ.
+              </p>
+            </div>
+          ) : (
+            lines.map((line) => (
+              <div
+                key={line.id}
+                className="rounded-xl border border-slate-100 bg-slate-50/80 p-2.5 text-xs dark:border-slate-800 dark:bg-slate-800/60"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="line-clamp-2 flex-1 font-bold text-slate-900 dark:text-white">
+                    {line.itemName}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => updateLineQty(line.id, -line.qty)}
+                    className="rounded p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
+                    <span className="text-[10px] text-slate-400">Giá:</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={1000}
+                      value={line.unitPrice}
+                      onChange={(e) =>
+                        updateLinePrice(line.id, Number(e.target.value))
+                      }
+                      className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-blue-600 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-blue-400"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => updateLineQty(line.id, -1)}
+                      className="rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      <Minus className="h-3 w-3" />
+                    </button>
+                    <span className="w-6 text-center font-bold">{line.qty}</span>
+                    <button
+                      type="button"
+                      onClick={() => updateLineQty(line.id, 1)}
+                      className="rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      <Plus className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+                <div className="mt-1 text-right text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+                  = {formatVnd(line.unitPrice * line.qty)}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Khu vực Giảm giá (% hoặc VNĐ) + Thanh toán trực tiếp */}
+        <div className="space-y-2.5 border-t border-slate-100 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/80">
+          <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
+            <span>Tạm tính</span>
+            <span className="font-bold">{formatVnd(subtotal)}</span>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="shrink-0 font-semibold text-slate-600 dark:text-slate-300">
+              Giảm giá
+            </span>
+            <div className="flex items-center gap-1">
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDiscountType("amount");
+                    setDiscountValue(0);
+                  }}
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                    discountType === "amount"
+                      ? "bg-blue-600 text-white"
+                      : "text-slate-500"
+                  }`}
+                >
+                  VNĐ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDiscountType("percent");
+                    setDiscountValue(0);
+                  }}
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                    discountType === "percent"
+                      ? "bg-blue-600 text-white"
+                      : "text-slate-500"
+                  }`}
+                >
+                  %
+                </button>
+              </div>
+              <input
+                type="number"
+                min={0}
+                max={discountType === "percent" ? 100 : subtotal}
+                step={discountType === "percent" ? 1 : 5000}
+                value={discountValue || ""}
+                onChange={(e) => setDiscountValue(Number(e.target.value) || 0)}
+                placeholder={discountType === "percent" ? "0%" : "0đ"}
+                className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right text-xs font-bold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+          </div>
+
+          {docType === "invoice" && (
+            <>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  { id: "cash", label: "Tiền mặt", icon: Wallet },
+                  { id: "transfer", label: "VietQR", icon: QrCode },
+                  { id: "card", label: "Thẻ", icon: CreditCard },
+                ].map((pm) => {
+                  const Icon = pm.icon;
+                  return (
+                    <button
+                      key={pm.id}
+                      type="button"
+                      onClick={() =>
+                        setPaymentMethod(pm.id as typeof paymentMethod)
+                      }
+                      className={`btn-press flex items-center justify-center gap-1 rounded-xl border py-1.5 text-[11px] font-bold ${
+                        paymentMethod === pm.id
+                          ? "border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300"
+                          : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {pm.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <label className="flex items-center gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={isDebt}
+                  onChange={(e) => setIsDebt(e.target.checked)}
+                />
+                Ghi công nợ khách hàng
+              </label>
+
+              {paymentMethod === "transfer" && !isDebt && vietQrUrl && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-2 text-center dark:border-blue-900 dark:bg-blue-950/30">
+                  <img
+                    src={vietQrUrl}
+                    alt="VietQR"
+                    className="mx-auto h-32 w-32 rounded-lg bg-white p-1"
+                  />
+                </div>
+              )}
+            </>
+          )}
+
+          <input
+            value={orderNotes}
+            onChange={(e) => setOrderNotes(e.target.value)}
+            placeholder="Ghi chú đơn / địa chỉ giao / giờ mổ..."
+            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+
+          <div className="flex items-center justify-between pt-1 text-base font-extrabold text-slate-900 dark:text-white">
+            <span>TỔNG CỘNG</span>
+            <span className="text-blue-600 dark:text-blue-400">
+              {formatVnd(total)}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            disabled={
+              lines.length === 0 || submitting || (isDebt && !selectedCustomerId)
+            }
+            onClick={handleConfirmCheckout}
+            className="btn-press flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-40"
+          >
+            <CheckCircle2 className="h-4 w-4" />
+            {submitting
+              ? "Đang xử lý..."
+              : docType === "order"
+              ? "Xác nhận Tạo đơn đặt"
+              : "Thanh toán & In hóa đơn"}
+          </button>
+        </div>
+      </aside>
+
+      {/* 3B. CUỐI TRANG CỐ ĐỊNH (CHỈ HIỆN TRÊN ĐIỆN THOẠI / TABLET NHỎ) */}
+      <div className="bottom-above-nav fixed inset-x-0 z-30 px-3 lg:hidden">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2.5 rounded-2xl border border-blue-500/30 bg-slate-900/95 px-3 py-2.5 text-white shadow-xl backdrop-blur-md sm:gap-3 sm:px-4 sm:py-3 dark:border-blue-500/40 dark:bg-slate-900/95">
           <button
             onClick={() => openCartFlow(1)}
@@ -959,42 +1344,54 @@ export default function PosInventoryView({
                 {lines.map((line) => (
                   <div
                     key={line.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-800/60"
+                    className="space-y-2 rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-800/60"
                   >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-bold text-slate-900 dark:text-white">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="flex-1 font-bold text-slate-900 dark:text-white">
                         {line.itemName}
                       </p>
-                      <p className="text-slate-500">
-                        {formatVnd(line.unitPrice)} x {line.qty} ={" "}
-                        <strong className="text-blue-600 dark:text-blue-400">
-                          {formatVnd(line.unitPrice * line.qty)}
-                        </strong>
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        onClick={() => updateLineQty(line.id, -1)}
-                        className="rounded-lg border border-slate-200 bg-white p-1.5 dark:border-slate-700 dark:bg-slate-900"
-                      >
-                        <Minus className="h-3.5 w-3.5" />
-                      </button>
-                      <span className="w-6 text-center font-bold">
-                        {line.qty}
-                      </span>
-                      <button
-                        onClick={() => updateLineQty(line.id, 1)}
-                        className="rounded-lg border border-slate-200 bg-white p-1.5 dark:border-slate-700 dark:bg-slate-900"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                      </button>
                       <button
                         onClick={() => updateLineQty(line.id, -line.qty)}
-                        className="ml-1 rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                        className="rounded-lg p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] text-slate-500">Đơn giá:</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step={1000}
+                          value={line.unitPrice}
+                          onChange={(e) =>
+                            updateLinePrice(line.id, Number(e.target.value))
+                          }
+                          className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-blue-600 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-blue-400"
+                        />
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          onClick={() => updateLineQty(line.id, -1)}
+                          className="rounded-lg border border-slate-200 bg-white p-1.5 dark:border-slate-700 dark:bg-slate-900"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="w-6 text-center font-bold">
+                          {line.qty}
+                        </span>
+                        <button
+                          onClick={() => updateLineQty(line.id, 1)}
+                          className="rounded-lg border border-slate-200 bg-white p-1.5 dark:border-slate-700 dark:bg-slate-900"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-right text-[11px] font-extrabold text-blue-600 dark:text-blue-400">
+                      Thành tiền: {formatVnd(line.unitPrice * line.qty)}
+                    </p>
                   </div>
                 ))}
               </div>
@@ -1031,22 +1428,64 @@ export default function PosInventoryView({
               </p>
             </div>
 
-            {/* Giảm giá */}
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-600 dark:text-slate-300">
-                Giảm giá / Mã ưu đãi
-              </span>
-              <select
-                value={discountPercent}
-                onChange={(e) => setDiscountPercent(Number(e.target.value))}
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              >
-                <option value={0}>Không giảm (0%)</option>
-                <option value={5}>Giảm 5%</option>
-                <option value={10}>VACCINE10 (-10%)</option>
-                <option value={15}>GOCOPET15 (-15%)</option>
-                <option value={20}>SPA20 (-20%)</option>
-              </select>
+            {/* Giảm giá theo VNĐ hoặc % */}
+            <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs dark:border-slate-700 dark:bg-slate-800/50">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-600 dark:text-slate-300">
+                  Giảm giá ({discountType === "percent" ? "Theo %" : "Theo tiền VNĐ"})
+                </span>
+                <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiscountType("amount");
+                      setDiscountValue(0);
+                    }}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-bold ${
+                      discountType === "amount"
+                        ? "bg-blue-600 text-white"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    VNĐ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiscountType("percent");
+                      setDiscountValue(0);
+                    }}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-bold ${
+                      discountType === "percent"
+                        ? "bg-blue-600 text-white"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    %
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  max={discountType === "percent" ? 100 : subtotal}
+                  step={discountType === "percent" ? 1 : 5000}
+                  value={discountValue || ""}
+                  onChange={(e) => setDiscountValue(Number(e.target.value) || 0)}
+                  placeholder={
+                    discountType === "percent"
+                      ? "Nhập % giảm (VD: 10)"
+                      : "Nhập số tiền giảm (VD: 50000)"
+                  }
+                  className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
+                {discountAmount > 0 && (
+                  <span className="shrink-0 font-bold text-rose-600">
+                    -{formatVnd(discountAmount)}
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Phương thức thanh toán */}
@@ -1437,6 +1876,116 @@ export default function PosInventoryView({
             placeholder="Tên chủ tài khoản"
             className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
           />
+
+          {/* Cài đặt Thông báo Telegram */}
+          <div className="space-y-2.5 rounded-2xl border border-sky-200 bg-sky-50/60 p-3.5 dark:border-sky-900/60 dark:bg-sky-950/30">
+            <div className="flex items-center justify-between">
+              <p className="flex items-center gap-1.5 text-xs font-bold text-sky-800 dark:text-sky-300">
+                <Send className="h-3.5 w-3.5" />
+                Thông báo Telegram tự động
+              </p>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-sky-700 dark:text-sky-300">
+                <input
+                  type="checkbox"
+                  checked={Boolean(draftSettings.telegramEnabled)}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      telegramEnabled: e.target.checked,
+                    })
+                  }
+                />
+                Bật
+              </label>
+            </div>
+            <input
+              value={draftSettings.telegramBotToken ?? ""}
+              onChange={(e) =>
+                setDraftSettings({
+                  ...draftSettings,
+                  telegramBotToken: e.target.value,
+                })
+              }
+              placeholder="Telegram Bot Token (từ @BotFather)"
+              className="w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+            <input
+              value={draftSettings.telegramChatId ?? ""}
+              onChange={(e) =>
+                setDraftSettings({
+                  ...draftSettings,
+                  telegramChatId: e.target.value,
+                })
+              }
+              placeholder="Chat ID cá nhân hoặc nhóm (VD: -1001234567890)"
+              className="w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+            <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-700 dark:text-slate-300">
+              {[
+                { key: "invoice", label: "Hóa đơn & Đặt hàng" },
+                { key: "cashflow", label: "Sổ quỹ Thu - Chi" },
+                { key: "appointment", label: "Lịch hẹn mới/đổi TT" },
+                { key: "low_stock", label: "Cảnh báo sắp hết kho" },
+              ].map((ev) => {
+                const events = draftSettings.telegramEvents ?? {
+                  invoice: true,
+                  cashflow: true,
+                  appointment: true,
+                  low_stock: true,
+                };
+                const k = ev.key as keyof typeof events;
+                return (
+                  <label key={ev.key} className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(events[k])}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...draftSettings,
+                          telegramEvents: {
+                            ...events,
+                            [k]: e.target.checked,
+                          },
+                        })
+                      }
+                    />
+                    {ev.label}
+                  </label>
+                );
+              })}
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                disabled={tgTesting}
+                onClick={async () => {
+                  setTgTesting(true);
+                  setTgTestMsg(null);
+                  const res = await postTelegramMessage(
+                    draftSettings,
+                    `✅ <b>Gocopet kết nối Telegram thành công!</b>\nCửa hàng: ${draftSettings.shopName}`,
+                    undefined,
+                    true
+                  );
+                  setTgTesting(false);
+                  setTgTestMsg(
+                    res.ok
+                      ? "Đã gửi tin thử thành công!"
+                      : `Lỗi: ${res.error || "Không gửi được"}`
+                  );
+                }}
+                className="btn-press rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-[11px] font-bold text-sky-700 hover:bg-sky-50 dark:border-sky-800 dark:bg-slate-900 dark:text-sky-300"
+              >
+                {tgTesting ? "Đang gửi..." : "Gửi tin thử Telegram"}
+              </button>
+              {tgTestMsg && (
+                <span className="truncate text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                  {tgTestMsg}
+                </span>
+              )}
+            </div>
+          </div>
+
           <button
             type="submit"
             className="btn-press w-full rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
@@ -1445,6 +1994,16 @@ export default function PosInventoryView({
           </button>
         </form>
       </SpringModal>
+
+      <BarcodeScannerModal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onDetected={(code) => {
+          if (!applyScannedOrEnteredCode(code)) {
+            setSearchQuery(code);
+          }
+        }}
+      />
     </div>
   );
 }
