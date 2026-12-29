@@ -191,6 +191,7 @@ export interface InvoiceRecord {
   createdAt: string;
   createdDateIso: string; // YYYY-MM-DD
   items: {
+    refId?: string;
     itemType: "service" | "product" | "boarding";
     itemName: string;
     qty: number;
@@ -275,4 +276,8 @@ export interface CashflowEntry {
   description: string;
   entryDate: string;
   entryDateIso: string; // YYYY-MM-DD
+  invoiceId?: string;
+  invoiceCode?: string;
+  customerId?: string;
+  customerName?: string;
 }

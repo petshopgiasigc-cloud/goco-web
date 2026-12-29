@@ -1,17 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
   ClipboardList,
   CreditCard,
+  Edit3,
+  ExternalLink,
   FileHeart,
   Minus,
+  PawPrint,
   Plus,
   Printer,
   QrCode,
   Receipt,
+  Save,
   ScanBarcode,
   Search,
   Send,
@@ -22,12 +26,15 @@ import {
   Syringe,
   Trash2,
   User,
+  UserPlus,
   Wallet,
+  X,
 } from "lucide-react";
 import {
   BoardingRoom,
   Customer,
   InvoiceRecord,
+  Pet,
   PrescriptionTemplate,
   Product,
   ServiceItem,
@@ -80,6 +87,79 @@ interface PosInventoryViewProps {
     petSpecies?: "dog" | "cat" | "other";
     petBreed?: string;
   }) => Promise<string | null>;
+  canEdit: boolean;
+  canDelete: boolean;
+  onUpdateCustomer: (
+    id: string,
+    payload: { fullName: string; phone: string; zaloOrFb: string; address: string }
+  ) => Promise<void>;
+  onDeleteCustomer: (id: string) => Promise<void>;
+  onCreatePet: (payload: {
+    customerId: string;
+    name: string;
+    species: "dog" | "cat" | "other";
+    breed: string;
+    weightKg: number;
+    allergies: string;
+    photoFile?: File | null;
+  }) => Promise<void>;
+  onUpdatePet: (
+    id: string,
+    payload: {
+      name: string;
+      species: "dog" | "cat" | "other";
+      breed: string;
+      weightKg: number;
+      allergies: string;
+      photoFile?: File | null;
+    }
+  ) => Promise<void>;
+  onDeletePet: (id: string) => Promise<void>;
+  onOpenCustomerProfile?: (customerId: string) => void;
+}
+
+interface PosDraftTab {
+  id: string;
+  name: string;
+  selectedCustomerId: string;
+  docType: "invoice" | "order";
+  serviceTag: "retail" | "medical" | "surgery" | "delivery";
+  lines: UnifiedPosLine[];
+  discountType: "percent" | "amount";
+  discountValue: number;
+  paymentMethod: "cash" | "transfer" | "card";
+  isDebt: boolean;
+  orderNotes: string;
+  saveMedical: boolean;
+  medPetId: string;
+  medVetId: string;
+  medDiagnosis: string;
+  medMedicine: string;
+  medNextDue: string;
+}
+
+const POS_DRAFTS_STORAGE_KEY = "gocopet-pos-drafts-v1";
+
+function createEmptyDraft(index: number, defaultVetId: string): PosDraftTab {
+  return {
+    id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: `Hóa đơn ${index}`,
+    selectedCustomerId: "",
+    docType: "invoice",
+    serviceTag: "retail",
+    lines: [],
+    discountType: "amount",
+    discountValue: 0,
+    paymentMethod: "cash",
+    isDebt: false,
+    orderNotes: "",
+    saveMedical: true,
+    medPetId: "",
+    medVetId: defaultVetId,
+    medDiagnosis: "",
+    medMedicine: "",
+    medNextDue: "",
+  };
 }
 
 export default function PosInventoryView({
@@ -94,13 +174,163 @@ export default function PosInventoryView({
   onSettleDebt,
   onSaveShopSettings,
   onQuickCreateCustomerWithPet,
+  canEdit,
+  canDelete,
+  onUpdateCustomer,
+  onDeleteCustomer,
+  onCreatePet,
+  onUpdatePet,
+  onDeletePet,
+  onOpenCustomerProfile,
 }: PosInventoryViewProps) {
-  // Đầu trang cố định: Khách hàng + Tag Hóa đơn/Đặt hàng + Tag Mua hàng/Khám bệnh
-  const [selectedCustomerId, setSelectedCustomerId] = useState("");
-  const [docType, setDocType] = useState<"invoice" | "order">("invoice");
-  const [serviceTag, setServiceTag] = useState<
-    "retail" | "medical" | "surgery" | "delivery"
-  >("retail");
+  // Quản lý nhiều Hóa đơn lưu tạm kiểu KiotViet + tự động lưu localStorage chống tắt máy đột ngột
+  const defaultVetId = staff[0]?.id ?? "";
+  const [drafts, setDrafts] = useState<PosDraftTab[]>(() => [
+    createEmptyDraft(1, defaultVetId),
+  ]);
+  const [activeDraftId, setActiveDraftId] = useState<string>("");
+  const [draftsHydrated, setDraftsHydrated] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(POS_DRAFTS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          drafts?: PosDraftTab[];
+          activeDraftId?: string;
+        };
+        if (Array.isArray(parsed.drafts) && parsed.drafts.length > 0) {
+          setDrafts(parsed.drafts);
+          setActiveDraftId(
+            parsed.activeDraftId &&
+              parsed.drafts.some((d) => d.id === parsed.activeDraftId)
+              ? parsed.activeDraftId
+              : parsed.drafts[0].id
+          );
+          setDraftsHydrated(true);
+          return;
+        }
+      }
+    } catch {
+      // ignore corrupted storage
+    }
+    setActiveDraftId((prev) => prev || drafts[0]?.id || "");
+    setDraftsHydrated(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!draftsHydrated) return;
+    try {
+      localStorage.setItem(
+        POS_DRAFTS_STORAGE_KEY,
+        JSON.stringify({ drafts, activeDraftId })
+      );
+    } catch {
+      // ignore quota error
+    }
+  }, [drafts, activeDraftId, draftsHydrated]);
+
+  const currentDraft =
+    drafts.find((d) => d.id === activeDraftId) ?? drafts[0];
+
+  const updateCurrentDraft = (
+    updater: (draft: PosDraftTab) => PosDraftTab
+  ) => {
+    setDrafts((prev) =>
+      prev.map((d) => (d.id === currentDraft.id ? updater(d) : d))
+    );
+  };
+
+  const selectedCustomerId = currentDraft.selectedCustomerId;
+  const setSelectedCustomerId = (val: string) =>
+    updateCurrentDraft((d) => ({ ...d, selectedCustomerId: val }));
+  const docType = currentDraft.docType;
+  const setDocType = (val: "invoice" | "order") =>
+    updateCurrentDraft((d) => ({ ...d, docType: val }));
+  const serviceTag = currentDraft.serviceTag;
+  const setServiceTag = (val: "retail" | "medical" | "surgery" | "delivery") =>
+    updateCurrentDraft((d) => ({ ...d, serviceTag: val }));
+  const lines = currentDraft.lines;
+  const setLines = (
+    updater:
+      | UnifiedPosLine[]
+      | ((prev: UnifiedPosLine[]) => UnifiedPosLine[])
+  ) =>
+    updateCurrentDraft((d) => ({
+      ...d,
+      lines: typeof updater === "function" ? updater(d.lines) : updater,
+    }));
+  const discountType = currentDraft.discountType;
+  const setDiscountType = (val: "percent" | "amount") =>
+    updateCurrentDraft((d) => ({ ...d, discountType: val }));
+  const discountValue = currentDraft.discountValue;
+  const setDiscountValue = (val: number) =>
+    updateCurrentDraft((d) => ({ ...d, discountValue: val }));
+  const paymentMethod = currentDraft.paymentMethod;
+  const setPaymentMethod = (val: "cash" | "transfer" | "card") =>
+    updateCurrentDraft((d) => ({ ...d, paymentMethod: val }));
+  const isDebt = currentDraft.isDebt;
+  const setIsDebt = (val: boolean) =>
+    updateCurrentDraft((d) => ({ ...d, isDebt: val }));
+  const orderNotes = currentDraft.orderNotes;
+  const setOrderNotes = (val: string) =>
+    updateCurrentDraft((d) => ({ ...d, orderNotes: val }));
+  const saveMedical = currentDraft.saveMedical;
+  const setSaveMedical = (val: boolean) =>
+    updateCurrentDraft((d) => ({ ...d, saveMedical: val }));
+  const medPetId = currentDraft.medPetId;
+  const setMedPetId = (val: string) =>
+    updateCurrentDraft((d) => ({ ...d, medPetId: val }));
+  const medVetId = currentDraft.medVetId || defaultVetId;
+  const setMedVetId = (val: string) =>
+    updateCurrentDraft((d) => ({ ...d, medVetId: val }));
+  const medDiagnosis = currentDraft.medDiagnosis;
+  const setMedDiagnosis = (val: string) =>
+    updateCurrentDraft((d) => ({ ...d, medDiagnosis: val }));
+  const medMedicine = currentDraft.medMedicine;
+  const setMedMedicine = (val: string) =>
+    updateCurrentDraft((d) => ({ ...d, medMedicine: val }));
+  const medNextDue = currentDraft.medNextDue;
+  const setMedNextDue = (val: string) =>
+    updateCurrentDraft((d) => ({ ...d, medNextDue: val }));
+
+  const handleAddDraftTab = () => {
+    const nextNum =
+      drafts.reduce((max, d) => {
+        const m = d.name.match(/(\d+)$/);
+        return Math.max(max, m ? Number(m[1]) : 0);
+      }, drafts.length) + 1;
+    const created = createEmptyDraft(nextNum, defaultVetId);
+    setDrafts((prev) => [...prev, created]);
+    setActiveDraftId(created.id);
+  };
+
+  const handleCloseDraftTab = (tabId: string) => {
+    const target = drafts.find((d) => d.id === tabId);
+    if (
+      target &&
+      target.lines.length > 0 &&
+      !window.confirm(
+        `Đóng "${target.name}" đang có ${target.lines.length} món chưa thanh toán?`
+      )
+    ) {
+      return;
+    }
+    if (drafts.length <= 1) {
+      const fresh = createEmptyDraft(1, defaultVetId);
+      setDrafts([fresh]);
+      setActiveDraftId(fresh.id);
+      return;
+    }
+    const idx = drafts.findIndex((d) => d.id === tabId);
+    const remaining = drafts.filter((d) => d.id !== tabId);
+    setDrafts(remaining);
+    if (activeDraftId === tabId) {
+      const nextTab = remaining[Math.max(0, idx - 1)] ?? remaining[0];
+      setActiveDraftId(nextTab.id);
+    }
+  };
 
   // Phần giữa: Danh mục hàng hóa & dịch vụ
   const [activeCat, setActiveCat] = useState<
@@ -112,35 +342,18 @@ export default function PosInventoryView({
   const [rxWeightKg, setRxWeightKg] = useState<number>(4);
   const [posLimit, setPosLimit] = useState(48);
 
-  // Giỏ hàng
-  const [lines, setLines] = useState<UnifiedPosLine[]>([]);
+  // Giỏ hàng modal (mobile)
   const [cartModalOpen, setCartModalOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<1 | 2>(1);
 
-  // Thanh toán & Bệnh án
-  const [discountType, setDiscountType] = useState<"percent" | "amount">("amount");
-  const [discountValue, setDiscountValue] = useState<number>(0);
-  const [paymentMethod, setPaymentMethod] = useState<
-    "cash" | "transfer" | "card"
-  >("cash");
-  const [isDebt, setIsDebt] = useState(false);
-  const [orderNotes, setOrderNotes] = useState("");
   const [tgTesting, setTgTesting] = useState(false);
   const [tgTestMsg, setTgTestMsg] = useState<string | null>(null);
-
-  // Form Bệnh án khi chọn Khám bệnh / có dịch vụ khám
-  const [saveMedical, setSaveMedical] = useState(true);
-  const [medPetId, setMedPetId] = useState("");
-  const [medVetId, setMedVetId] = useState(staff[0]?.id ?? "");
-  const [medDiagnosis, setMedDiagnosis] = useState("");
-  const [medMedicine, setMedMedicine] = useState("");
-  const [medNextDue, setMedNextDue] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
   const [printInvoice, setPrintInvoice] = useState<InvoiceRecord | null>(null);
   const [printSize, setPrintSize] = useState<"k80" | "a5">("k80");
 
-  // Cài đặt VietQR & Thêm khách mới nhanh ngay trên POS
+  // Cài đặt VietQR & Thêm/Sửa khách + Thú cưng ngay trên POS
   const [openSettingsModal, setOpenSettingsModal] = useState(false);
   const [draftSettings, setDraftSettings] =
     useState<ShopSettings>(shopSettings);
@@ -151,6 +364,22 @@ export default function PosInventoryView({
   const [qPetName, setQPetName] = useState("");
   const [qPetSpecies, setQPetSpecies] = useState<"dog" | "cat" | "other">("dog");
   const [qPetBreed, setQPetBreed] = useState("");
+
+  // Modal sửa khách hàng trực tiếp tại POS
+  const [openEditCusModal, setOpenEditCusModal] = useState(false);
+  const [eCusName, setECusName] = useState("");
+  const [eCusPhone, setECusPhone] = useState("");
+  const [eCusZalo, setECusZalo] = useState("");
+  const [eCusAddress, setECusAddress] = useState("");
+
+  // Modal thêm / sửa thú cưng trực tiếp tại POS
+  const [openPosPetModal, setOpenPosPetModal] = useState(false);
+  const [editingPosPetId, setEditingPosPetId] = useState<string | null>(null);
+  const [pPetName, setPPetName] = useState("");
+  const [pPetSpecies, setPPetSpecies] = useState<"dog" | "cat" | "other">("dog");
+  const [pPetBreed, setPPetBreed] = useState("");
+  const [pPetWeight, setPPetWeight] = useState("");
+  const [pPetAllergies, setPPetAllergies] = useState("");
 
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId);
   const hasMedicalItemsInCart =
@@ -337,13 +566,16 @@ export default function PosInventoryView({
           : undefined,
       });
 
-      setLines([]);
-      setDiscountValue(0);
-      setIsDebt(false);
-      setOrderNotes("");
-      setMedDiagnosis("");
-      setMedMedicine("");
-      setMedNextDue("");
+      // Đóng tab hóa đơn vừa thanh toán (hoặc reset về trống nếu là tab duy nhất)
+      if (drafts.length > 1) {
+        const remaining = drafts.filter((d) => d.id !== currentDraft.id);
+        setDrafts(remaining);
+        setActiveDraftId(remaining[0].id);
+      } else {
+        const fresh = createEmptyDraft(1, defaultVetId);
+        setDrafts([fresh]);
+        setActiveDraftId(fresh.id);
+      }
       setCartModalOpen(false);
       setCheckoutStep(1);
 
@@ -390,8 +622,88 @@ export default function PosInventoryView({
   return (
     <div className="pb-44 lg:flex lg:items-start lg:gap-4 lg:pb-4">
       <div className="min-w-0 flex-1 space-y-3.5">
-      {/* 1 & 2. ĐẦU TRANG CỐ ĐỊNH KHÔNG CHẠY KHI LĂN CHUỘT: KHÁCH HÀNG + TAG ĐƠN + TÌM KIẾM + TAG DANH MỤC */}
+      {/* 1 & 2. ĐẦU TRANG CỐ ĐỊNH KHÔNG CHẠY KHI LĂN CHUỘT: TAB LƯU TẠM + KHÁCH HÀNG + TAG ĐƠN + TÌM KIẾM + TAG DANH MỤC */}
       <div className="glass-surface sticky top-16 z-20 space-y-2.5 rounded-2xl border border-slate-200/90 p-3 shadow-sm sm:p-3.5 dark:border-slate-800">
+        {/* Thanh Hóa đơn lưu tạm kiểu KiotViet (chuyển qua lại khi có khách khám + khách mua hàng) */}
+        <div className="flex items-center gap-1.5 border-b border-slate-200/80 pb-2 dark:border-slate-800">
+          <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto">
+            {drafts.map((tab) => {
+              const isActive = tab.id === currentDraft.id;
+              const tabCus = customers.find((c) => c.id === tab.selectedCustomerId);
+              const tabQty = tab.lines.reduce((s, l) => s + l.qty, 0);
+              return (
+                <div
+                  key={tab.id}
+                  onClick={() => setActiveDraftId(tab.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") setActiveDraftId(tab.id);
+                  }}
+                  className={`group flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+                    isActive
+                      ? "border-blue-600 bg-blue-600 text-white shadow-xs"
+                      : "border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                  }`}
+                >
+                  <span className="max-w-[140px] truncate">
+                    {tabCus ? `${tab.name} • ${tabCus.fullName}` : tab.name}
+                  </span>
+                  {tab.serviceTag === "medical" && (
+                    <Stethoscope
+                      className={`h-3 w-3 shrink-0 ${
+                        isActive ? "text-violet-200" : "text-violet-500"
+                      }`}
+                    />
+                  )}
+                  {tabQty > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                        isActive
+                          ? "bg-white/20 text-white"
+                          : "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+                      }`}
+                    >
+                      {tabQty}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleCloseDraftTab(tab.id);
+                    }}
+                    title="Đóng hóa đơn tạm này"
+                    className={`rounded-full p-0.5 transition ${
+                      isActive
+                        ? "hover:bg-white/20"
+                        : "text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700"
+                    }`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              onClick={handleAddDraftTab}
+              title="Thêm hóa đơn tạm mới (chuyển đơn kiểu KiotViet)"
+              className="btn-press inline-flex shrink-0 items-center gap-1 rounded-xl border border-dashed border-blue-400 bg-blue-50/70 px-2.5 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Thêm HĐ</span>
+            </button>
+          </div>
+          <span
+            title="Mọi hóa đơn tạm được tự động lưu trên máy, không mất khi tắt máy đột ngột"
+            className="hidden shrink-0 items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-700 sm:inline-flex dark:bg-emerald-950/50 dark:text-emerald-300"
+          >
+            <Save className="h-3 w-3" />
+            Lưu tạm tự động
+          </span>
+        </div>
+
         <div className="flex flex-col gap-2.5">
           {/* Hàng 1: Tìm khách hàng (hoặc chọn Khách lẻ / Tạo khách mới ngay) + Cài VietQR */}
           <div className="flex items-center gap-2">
@@ -431,6 +743,22 @@ export default function PosInventoryView({
                 setOpenQuickCusModal(true);
               }}
             />
+            <button
+              type="button"
+              onClick={() => {
+                setQCusName("");
+                setQCusPhone("");
+                setQCusZalo("");
+                setQPetName("");
+                setQPetBreed("");
+                setOpenQuickCusModal(true);
+              }}
+              title="Thêm khách hàng mới"
+              className="btn-press inline-flex h-10 shrink-0 items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-2.5 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span className="hidden sm:inline">Khách mới</span>
+            </button>
             {selectedCustomerId && (
               <button
                 type="button"
@@ -454,6 +782,136 @@ export default function PosInventoryView({
               <Settings className="h-4 w-4" />
             </button>
           </div>
+
+          {/* Thanh thông tin Khách hàng & Thú cưng ngay trên POS: Sửa / Xóa khách + Thêm / Sửa / Xóa thú cưng */}
+          {selectedCustomer && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/50 px-3 py-2 text-xs dark:border-blue-900/60 dark:bg-blue-950/30">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onOpenCustomerProfile?.(selectedCustomer.id)}
+                  title="Xem hồ sơ & lịch sử mua hàng của khách"
+                  className="inline-flex items-center gap-1 font-bold text-blue-700 hover:underline dark:text-blue-300"
+                >
+                  <User className="h-3.5 w-3.5" />
+                  {selectedCustomer.fullName} ({selectedCustomer.phone})
+                  {onOpenCustomerProfile && (
+                    <ExternalLink className="h-3 w-3 opacity-70" />
+                  )}
+                </button>
+                <span className="text-slate-300 dark:text-slate-700">|</span>
+                {selectedCustomer.pets.map((pet) => {
+                  const isPicked =
+                    (medPetId || selectedCustomer.pets[0]?.id) === pet.id;
+                  return (
+                    <span
+                      key={pet.id}
+                      onClick={() => setMedPetId(pet.id)}
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition ${
+                        isPicked
+                          ? "border-violet-400 bg-violet-100 text-violet-800 dark:border-violet-700 dark:bg-violet-950 dark:text-violet-200"
+                          : "border-slate-200 bg-white text-slate-700 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      }`}
+                    >
+                      <PawPrint className="h-3 w-3 shrink-0" />
+                      {pet.name}
+                      {pet.weightKg > 0 ? ` (${pet.weightKg}kg)` : ""}
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingPosPetId(pet.id);
+                            setPPetName(pet.name);
+                            setPPetSpecies(pet.species);
+                            setPPetBreed(pet.breed);
+                            setPPetWeight(String(pet.weightKg || ""));
+                            setPPetAllergies(pet.allergies ?? "");
+                            setOpenPosPetModal(true);
+                          }}
+                          title="Sửa thông tin thú cưng"
+                          className="ml-0.5 text-slate-400 hover:text-blue-600"
+                        >
+                          <Edit3 className="h-3 w-3" />
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            if (window.confirm(`Xóa thú cưng "${pet.name}"?`)) {
+                              await onDeletePet(pet.id);
+                              if (medPetId === pet.id) setMedPetId("");
+                            }
+                          }}
+                          title="Xóa thú cưng"
+                          className="text-slate-400 hover:text-rose-600"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
+                    </span>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPosPetId(null);
+                    setPPetName("");
+                    setPPetSpecies("dog");
+                    setPPetBreed("");
+                    setPPetWeight("");
+                    setPPetAllergies("");
+                    setOpenPosPetModal(true);
+                  }}
+                  className="inline-flex items-center gap-0.5 rounded-lg border border-dashed border-violet-400 bg-white px-2 py-0.5 text-[11px] font-bold text-violet-700 hover:bg-violet-50 dark:border-violet-700 dark:bg-slate-900 dark:text-violet-300"
+                >
+                  <Plus className="h-3 w-3" />
+                  Thêm bé
+                </button>
+              </div>
+              <div className="flex items-center gap-1">
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setECusName(selectedCustomer.fullName);
+                      setECusPhone(selectedCustomer.phone);
+                      setECusZalo(selectedCustomer.zaloOrFb);
+                      setECusAddress(selectedCustomer.address ?? "");
+                      setOpenEditCusModal(true);
+                    }}
+                    title="Sửa thông tin khách hàng"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <Edit3 className="h-3 w-3 text-blue-600" />
+                    Sửa khách
+                  </button>
+                )}
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (
+                        window.confirm(
+                          `Xóa khách hàng "${selectedCustomer.fullName}" khỏi hệ thống?`
+                        )
+                      ) {
+                        await onDeleteCustomer(selectedCustomer.id);
+                        setSelectedCustomerId("");
+                        setMedPetId("");
+                      }
+                    }}
+                    title="Xóa khách hàng"
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-900/60 dark:bg-slate-800 dark:text-rose-400"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Cảnh báo công nợ — CHỈ HIỆN khi khách được chọn đang có nợ */}
           {selectedCustomer && (selectedCustomer.debtAmount ?? 0) > 0 && (
@@ -2000,6 +2458,154 @@ export default function PosInventoryView({
             className="btn-press w-full rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
           >
             Lưu cài đặt
+          </button>
+        </form>
+      </SpringModal>
+
+      {/* Modal Sửa thông tin khách hàng ngay trên POS */}
+      <SpringModal
+        open={openEditCusModal}
+        onClose={() => setOpenEditCusModal(false)}
+        title="Sửa thông tin Khách hàng"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!selectedCustomer || !eCusName.trim() || !eCusPhone.trim())
+              return;
+            await onUpdateCustomer(selectedCustomer.id, {
+              fullName: eCusName,
+              phone: eCusPhone,
+              zaloOrFb: eCusZalo,
+              address: eCusAddress,
+            });
+            setOpenEditCusModal(false);
+          }}
+          className="space-y-3"
+        >
+          <input
+            required
+            value={eCusName}
+            onChange={(e) => setECusName(e.target.value)}
+            placeholder="Họ và tên khách hàng *"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+          <input
+            required
+            value={eCusPhone}
+            onChange={(e) => setECusPhone(e.target.value)}
+            placeholder="Số điện thoại *"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+          <input
+            value={eCusZalo}
+            onChange={(e) => setECusZalo(e.target.value)}
+            placeholder="Zalo / Facebook"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+          <input
+            value={eCusAddress}
+            onChange={(e) => setECusAddress(e.target.value)}
+            placeholder="Địa chỉ (nếu có)"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+          <button
+            type="submit"
+            className="btn-press w-full rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700"
+          >
+            Lưu thay đổi khách hàng
+          </button>
+        </form>
+      </SpringModal>
+
+      {/* Modal Thêm / Sửa Thú cưng ngay trên POS */}
+      <SpringModal
+        open={openPosPetModal}
+        onClose={() => {
+          setEditingPosPetId(null);
+          setOpenPosPetModal(false);
+        }}
+        title={
+          editingPosPetId
+            ? "Sửa thông tin Thú cưng"
+            : `Thêm Thú cưng cho ${selectedCustomer?.fullName ?? ""}`
+        }
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!selectedCustomer || !pPetName.trim()) return;
+            if (editingPosPetId) {
+              await onUpdatePet(editingPosPetId, {
+                name: pPetName,
+                species: pPetSpecies,
+                breed: pPetBreed,
+                weightKg: Number(pPetWeight) || 0,
+                allergies: pPetAllergies,
+              });
+            } else {
+              await onCreatePet({
+                customerId: selectedCustomer.id,
+                name: pPetName,
+                species: pPetSpecies,
+                breed: pPetBreed,
+                weightKg: Number(pPetWeight) || 0,
+                allergies: pPetAllergies,
+              });
+            }
+            setEditingPosPetId(null);
+            setOpenPosPetModal(false);
+          }}
+          className="space-y-3"
+        >
+          <div className="grid grid-cols-2 gap-2.5">
+            <input
+              required
+              value={pPetName}
+              onChange={(e) => setPPetName(e.target.value)}
+              placeholder="Tên bé (VD: Milu) *"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+            <select
+              value={pPetSpecies}
+              onChange={(e) =>
+                setPPetSpecies(e.target.value as Pet["species"])
+              }
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            >
+              <option value="dog">🐶 Chó</option>
+              <option value="cat">🐱 Mèo</option>
+              <option value="other">🐾 Khác</option>
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <input
+              value={pPetBreed}
+              onChange={(e) => setPPetBreed(e.target.value)}
+              placeholder="Giống (Poodle, ALN...)"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+            <input
+              type="number"
+              step="0.1"
+              min={0}
+              value={pPetWeight}
+              onChange={(e) => setPPetWeight(e.target.value)}
+              placeholder="Cân nặng (kg)"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+          </div>
+          <input
+            value={pPetAllergies}
+            onChange={(e) => setPPetAllergies(e.target.value)}
+            placeholder="Dị ứng / Lưu ý sức khỏe (nếu có)"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          />
+          <button
+            type="submit"
+            className="btn-press w-full rounded-xl bg-violet-600 py-2.5 text-sm font-bold text-white hover:bg-violet-700"
+          >
+            {editingPosPetId ? "Lưu thông tin thú cưng" : "Thêm thú cưng"}
           </button>
         </form>
       </SpringModal>

@@ -103,7 +103,10 @@ export default function DashboardView({
     rangeInvoices.filter((i) => i.serviceTag === "medical").length;
 
   const manualIncome = cashflowEntries
-    .filter((c) => c.entryType === "income" && inRange(c.entryDateIso))
+    .filter(
+      (c) =>
+        c.entryType === "income" && !c.invoiceId && inRange(c.entryDateIso)
+    )
     .reduce((s, c) => s + c.amount, 0);
 
   const totalExpense = cashflowEntries

@@ -149,11 +149,11 @@ export default function ReportsView({
       revenueMillion: 0,
       expenseMillion: 0,
     };
-    if (cf.entryType === "income") {
+    if (cf.entryType === "income" && !cf.invoiceId) {
       cur.revenueMillion = Number(
         (cur.revenueMillion + cf.amount / 1000000).toFixed(2)
       );
-    } else {
+    } else if (cf.entryType === "expense") {
       cur.expenseMillion = Number(
         (cur.expenseMillion + cf.amount / 1000000).toFixed(2)
       );
@@ -178,7 +178,7 @@ export default function ReportsView({
     .reduce((s, i) => s + i.totalAmount, 0);
 
   const manualIncome = filteredCashflow
-    .filter((e) => e.entryType === "income")
+    .filter((e) => e.entryType === "income" && !e.invoiceId)
     .reduce((s, e) => s + e.amount, 0);
 
   const totalExpense = filteredCashflow

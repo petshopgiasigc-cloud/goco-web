@@ -293,10 +293,12 @@ export async function fetchAllGocopetData(
         "id, invoice_code, customer_id, doc_type, service_tag, notes, subtotal, discount_amount, total_amount, payment_method, status, created_at"
       )
       .order("created_at", { ascending: false })
-      .limit(100),
+      .limit(500),
     supabase
       .from("invoice_items")
-      .select("invoice_id, item_type, item_name, qty, unit_price, line_total"),
+      .select(
+        "invoice_id, ref_id, item_type, item_name, qty, unit_price, line_total"
+      ),
     supabase
       .from("customer_packages")
       .select(
@@ -330,9 +332,11 @@ export async function fetchAllGocopetData(
       .limit(100),
     supabase
       .from("cashflow_entries")
-      .select("id, entry_type, category, amount, description, entry_date")
+      .select(
+        "id, entry_type, category, amount, description, entry_date, invoice_id, customer_id"
+      )
       .order("entry_date", { ascending: false })
-      .limit(200),
+      .limit(500),
     supabase
       .from("spa_styles")
       .select(
@@ -584,15 +588,27 @@ export async function fetchAllGocopetData(
     createdDateIso: toIsoDate(l.created_at),
   }));
 
-  const cashflowEntries: CashflowEntry[] = (cashflowRes.data ?? []).map((cf) => ({
-    id: cf.id,
-    entryType: cf.entry_type,
-    category: cf.category,
-    amount: Number(cf.amount ?? 0),
-    description: cf.description ?? "",
-    entryDate: formatDateVi(cf.entry_date),
-    entryDateIso: toIsoDate(cf.entry_date),
-  }));
+  const invoiceCodeMap = new Map(
+    (invoicesRes.data ?? []).map((inv) => [inv.id, inv.invoice_code])
+  );
+  const cashflowEntries: CashflowEntry[] = (cashflowRes.data ?? []).map((cf) => {
+    const cus = cf.customer_id ? customerMap.get(cf.customer_id) : undefined;
+    return {
+      id: cf.id,
+      entryType: cf.entry_type,
+      category: cf.category,
+      amount: Number(cf.amount ?? 0),
+      description: cf.description ?? "",
+      entryDate: formatDateVi(cf.entry_date),
+      entryDateIso: toIsoDate(cf.entry_date),
+      invoiceId: cf.invoice_id ?? undefined,
+      invoiceCode: cf.invoice_id
+        ? invoiceCodeMap.get(cf.invoice_id) ?? undefined
+        : undefined,
+      customerId: cf.customer_id ?? undefined,
+      customerName: cus?.full_name ?? undefined,
+    };
+  });
 
   const reminders: ReminderItem[] = (remindersRes.data ?? []).map((r) => {
     const cus = customerMap.get(r.customer_id);
@@ -638,6 +654,7 @@ export async function fetchAllGocopetData(
       items: rawItems
         .filter((it) => it.invoice_id === inv.id)
         .map((it) => ({
+          refId: it.ref_id ?? undefined,
           itemType: it.item_type,
           itemName: it.item_name,
           qty: Number(it.qty ?? 1),
@@ -1217,24 +1234,43 @@ export async function checkoutUnifiedPosInDb(
   }
 
   // Cộng công nợ nếu khách ghi nợ
-  if (payload.isDebt && payload.customerId) {
+  let customerFullName = "Khách lẻ";
+  if (payload.customerId) {
     const { data: cus } = await supabase
       .from("customers")
-      .select("debt_amount")
+      .select("full_name, debt_amount")
       .eq("id", payload.customerId)
       .maybeSingle();
-    const currentDebt = Number(cus?.debt_amount ?? 0);
-    await supabase
-      .from("customers")
-      .update({ debt_amount: currentDebt + totalAmount })
-      .eq("id", payload.customerId);
+    if (cus?.full_name) customerFullName = cus.full_name;
+    if (payload.isDebt) {
+      const currentDebt = Number(cus?.debt_amount ?? 0);
+      await supabase
+        .from("customers")
+        .update({ debt_amount: currentDebt + totalAmount })
+        .eq("id", payload.customerId);
+    }
+  }
+
+  // Tự động tạo Phiếu Thu mua hàng trên Sổ Quỹ nếu hóa đơn đã thanh toán
+  const finalStatus =
+    payload.isDebt || payload.docType === "order" ? "unpaid" : "paid";
+  if (finalStatus === "paid" && totalAmount > 0) {
+    await supabase.from("cashflow_entries").insert({
+      entry_type: "income",
+      category: "sales",
+      amount: totalAmount,
+      description: `Thu tiền hóa đơn ${invoiceCode} — ${customerFullName}`,
+      entry_date: toIsoDate(invoice.created_at),
+      invoice_id: invoice.id,
+      customer_id: payload.customerId || null,
+    });
   }
 
   return {
     id: invoice.id,
     invoiceCode,
     customerId: payload.customerId,
-    customerName: "Khách hàng",
+    customerName: customerFullName,
     docType: payload.docType,
     serviceTag: payload.serviceTag,
     notes: payload.notes,
@@ -1242,10 +1278,11 @@ export async function checkoutUnifiedPosInDb(
     discountAmount,
     totalAmount,
     paymentMethod: payload.paymentMethod,
-    status: payload.isDebt || payload.docType === "order" ? "unpaid" : "paid",
+    status: finalStatus,
     createdAt: formatDateVi(invoice.created_at),
     createdDateIso: toIsoDate(invoice.created_at),
     items: payload.lines.map((l) => ({
+      refId: l.refId,
       itemType: l.itemType,
       itemName: l.itemName,
       qty: l.qty,
@@ -1259,10 +1296,306 @@ export async function convertOrderToInvoiceInDb(
   supabase: SupabaseClient,
   invoiceId: string
 ) {
+  const { data: inv, error: fetchErr } = await supabase
+    .from("invoices")
+    .select("id, invoice_code, customer_id, doc_type, total_amount, status")
+    .eq("id", invoiceId)
+    .maybeSingle();
+  if (fetchErr) throw fetchErr;
+
   const { error } = await supabase
     .from("invoices")
     .update({ doc_type: "invoice", status: "paid" })
     .eq("id", invoiceId);
+  if (error) throw error;
+
+  if (!inv) return;
+
+  // Trừ tồn kho các sản phẩm trong đơn đặt hàng khi chuyển sang hóa đơn
+  if (inv.doc_type === "order") {
+    const { data: items } = await supabase
+      .from("invoice_items")
+      .select("ref_id, item_type, qty")
+      .eq("invoice_id", invoiceId);
+    const prodItems = (items ?? []).filter(
+      (it) => it.item_type === "product" && it.ref_id
+    );
+    await Promise.all(
+      prodItems.map(async (it) => {
+        const { data: prod } = await supabase
+          .from("products")
+          .select("stock_qty")
+          .eq("id", it.ref_id)
+          .maybeSingle();
+        if (prod) {
+          await supabase
+            .from("products")
+            .update({
+              stock_qty: Math.max(
+                0,
+                Number(prod.stock_qty ?? 0) - Number(it.qty ?? 1)
+              ),
+            })
+            .eq("id", it.ref_id);
+          await supabase.from("inventory_logs").insert({
+            product_id: it.ref_id,
+            change_qty: -Number(it.qty ?? 1),
+            reason: `Chuyển đơn đặt thành HĐ (${inv.invoice_code})`,
+          });
+        }
+      })
+    );
+  }
+
+  // Tự động tạo Phiếu Thu trên Sổ Quỹ nếu chưa có
+  const totalAmount = Number(inv.total_amount ?? 0);
+  if (totalAmount > 0) {
+    const { data: existingCf } = await supabase
+      .from("cashflow_entries")
+      .select("id")
+      .eq("invoice_id", invoiceId)
+      .maybeSingle();
+    if (!existingCf) {
+      let cusName = "Khách lẻ";
+      if (inv.customer_id) {
+        const { data: cus } = await supabase
+          .from("customers")
+          .select("full_name")
+          .eq("id", inv.customer_id)
+          .maybeSingle();
+        if (cus?.full_name) cusName = cus.full_name;
+      }
+      await supabase.from("cashflow_entries").insert({
+        entry_type: "income",
+        category: "sales",
+        amount: totalAmount,
+        description: `Thu tiền hóa đơn ${inv.invoice_code} — ${cusName}`,
+        entry_date: new Date().toISOString().slice(0, 10),
+        invoice_id: invoiceId,
+        customer_id: inv.customer_id || null,
+      });
+    }
+  }
+}
+
+export async function updateInvoiceInDb(
+  supabase: SupabaseClient,
+  invoiceId: string,
+  payload: {
+    customerId?: string;
+    docType: "invoice" | "order";
+    serviceTag: "retail" | "medical" | "surgery" | "delivery";
+    paymentMethod: "cash" | "transfer" | "card";
+    status: "paid" | "unpaid" | "refunded";
+    notes?: string;
+    discountAmount: number;
+    items: {
+      refId?: string;
+      itemType: "service" | "product" | "boarding";
+      itemName: string;
+      qty: number;
+      unitPrice: number;
+    }[];
+  }
+) {
+  const { data: prevInv } = await supabase
+    .from("invoices")
+    .select("invoice_code, customer_id, doc_type, total_amount, status, created_at")
+    .eq("id", invoiceId)
+    .maybeSingle();
+
+  const subtotal = payload.items.reduce(
+    (s, it) => s + it.unitPrice * it.qty,
+    0
+  );
+  const discountAmount = Math.min(
+    subtotal,
+    Math.max(0, Math.round(payload.discountAmount))
+  );
+  const totalAmount = Math.max(0, subtotal - discountAmount);
+
+  const { error } = await supabase
+    .from("invoices")
+    .update({
+      customer_id: payload.customerId || null,
+      doc_type: payload.docType,
+      service_tag: payload.serviceTag,
+      payment_method: payload.paymentMethod,
+      status: payload.status,
+      notes: payload.notes?.trim() || null,
+      subtotal,
+      discount_amount: discountAmount,
+      total_amount: totalAmount,
+    })
+    .eq("id", invoiceId);
+  if (error) throw error;
+
+  // Cập nhật lại danh sách chi tiết hóa đơn
+  await supabase.from("invoice_items").delete().eq("invoice_id", invoiceId);
+  if (payload.items.length > 0) {
+    await supabase.from("invoice_items").insert(
+      payload.items.map((it) => ({
+        invoice_id: invoiceId,
+        ref_id: it.refId || null,
+        item_type: it.itemType,
+        item_name: it.itemName,
+        qty: it.qty,
+        unit_price: it.unitPrice,
+        line_total: it.unitPrice * it.qty,
+      }))
+    );
+  }
+
+  // Điều chỉnh công nợ khách nếu trạng thái nợ thay đổi
+  if (prevInv) {
+    const prevWasDebt =
+      prevInv.doc_type === "invoice" &&
+      prevInv.status === "unpaid" &&
+      Boolean(prevInv.customer_id);
+    const nextIsDebt =
+      payload.docType === "invoice" &&
+      payload.status === "unpaid" &&
+      Boolean(payload.customerId);
+
+    if (prevWasDebt && prevInv.customer_id) {
+      const { data: c } = await supabase
+        .from("customers")
+        .select("debt_amount")
+        .eq("id", prevInv.customer_id)
+        .maybeSingle();
+      const curDebt = Number(c?.debt_amount ?? 0);
+      await supabase
+        .from("customers")
+        .update({
+          debt_amount: Math.max(0, curDebt - Number(prevInv.total_amount ?? 0)),
+        })
+        .eq("id", prevInv.customer_id);
+    }
+    if (nextIsDebt && payload.customerId) {
+      const { data: c } = await supabase
+        .from("customers")
+        .select("debt_amount")
+        .eq("id", payload.customerId)
+        .maybeSingle();
+      const curDebt = Number(c?.debt_amount ?? 0);
+      await supabase
+        .from("customers")
+        .update({ debt_amount: curDebt + totalAmount })
+        .eq("id", payload.customerId);
+    }
+  }
+
+  // Đồng bộ Phiếu Thu liên kết trên Sổ Quỹ
+  const { data: existingCf } = await supabase
+    .from("cashflow_entries")
+    .select("id")
+    .eq("invoice_id", invoiceId)
+    .maybeSingle();
+
+  if (payload.status === "paid" && totalAmount > 0) {
+    let cusName = "Khách lẻ";
+    if (payload.customerId) {
+      const { data: cus } = await supabase
+        .from("customers")
+        .select("full_name")
+        .eq("id", payload.customerId)
+        .maybeSingle();
+      if (cus?.full_name) cusName = cus.full_name;
+    }
+    const desc = `Thu tiền hóa đơn ${prevInv?.invoice_code ?? ""} — ${cusName}`;
+    if (existingCf) {
+      await supabase
+        .from("cashflow_entries")
+        .update({
+          amount: totalAmount,
+          description: desc,
+          customer_id: payload.customerId || null,
+        })
+        .eq("id", existingCf.id);
+    } else {
+      await supabase.from("cashflow_entries").insert({
+        entry_type: "income",
+        category: "sales",
+        amount: totalAmount,
+        description: desc,
+        entry_date: toIsoDate(prevInv?.created_at),
+        invoice_id: invoiceId,
+        customer_id: payload.customerId || null,
+      });
+    }
+  } else if (existingCf) {
+    await supabase.from("cashflow_entries").delete().eq("id", existingCf.id);
+  }
+}
+
+export async function deleteInvoiceInDb(
+  supabase: SupabaseClient,
+  invoiceId: string
+) {
+  const { data: inv } = await supabase
+    .from("invoices")
+    .select("id, invoice_code, customer_id, doc_type, total_amount, status")
+    .eq("id", invoiceId)
+    .maybeSingle();
+
+  if (inv) {
+    // Hoàn lại tồn kho nếu là hóa đơn đã trừ kho
+    if (inv.doc_type === "invoice") {
+      const { data: items } = await supabase
+        .from("invoice_items")
+        .select("ref_id, item_type, qty")
+        .eq("invoice_id", invoiceId);
+      const prodItems = (items ?? []).filter(
+        (it) => it.item_type === "product" && it.ref_id
+      );
+      await Promise.all(
+        prodItems.map(async (it) => {
+          const { data: prod } = await supabase
+            .from("products")
+            .select("stock_qty")
+            .eq("id", it.ref_id)
+            .maybeSingle();
+          if (prod) {
+            await supabase
+              .from("products")
+              .update({
+                stock_qty: Number(prod.stock_qty ?? 0) + Number(it.qty ?? 1),
+              })
+              .eq("id", it.ref_id);
+            await supabase.from("inventory_logs").insert({
+              product_id: it.ref_id,
+              change_qty: Number(it.qty ?? 1),
+              reason: `Hoàn tồn kho do xóa hóa đơn (${inv.invoice_code})`,
+            });
+          }
+        })
+      );
+    }
+
+    // Trừ lại công nợ nếu là hóa đơn ghi nợ
+    if (inv.doc_type === "invoice" && inv.status === "unpaid" && inv.customer_id) {
+      const { data: cus } = await supabase
+        .from("customers")
+        .select("debt_amount")
+        .eq("id", inv.customer_id)
+        .maybeSingle();
+      if (cus) {
+        await supabase
+          .from("customers")
+          .update({
+            debt_amount: Math.max(
+              0,
+              Number(cus.debt_amount ?? 0) - Number(inv.total_amount ?? 0)
+            ),
+          })
+          .eq("id", inv.customer_id);
+      }
+    }
+  }
+
+  await supabase.from("cashflow_entries").delete().eq("invoice_id", invoiceId);
+  await supabase.from("invoice_items").delete().eq("invoice_id", invoiceId);
+  const { error } = await supabase.from("invoices").delete().eq("id", invoiceId);
   if (error) throw error;
 }
 
@@ -1454,6 +1787,22 @@ export async function settleCustomerDebtInDb(
     .update({ debt_amount: nextDebt })
     .eq("id", customerId);
   if (error) throw error;
+
+  if (payAmount > 0) {
+    const { data: cus } = await supabase
+      .from("customers")
+      .select("full_name")
+      .eq("id", customerId)
+      .maybeSingle();
+    await supabase.from("cashflow_entries").insert({
+      entry_type: "income",
+      category: "sales",
+      amount: payAmount,
+      description: `Thu công nợ khách hàng — ${cus?.full_name ?? "Khách hàng"}`,
+      entry_date: new Date().toISOString().slice(0, 10),
+      customer_id: customerId,
+    });
+  }
 }
 
 export async function saveShopSettingsInDb(

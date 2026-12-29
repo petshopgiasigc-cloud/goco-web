@@ -1,14 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowDownCircle,
   ArrowUpCircle,
   Download,
   Edit3,
+  ExternalLink,
   Eye,
   Plus,
+  Receipt,
   Trash2,
+  User,
   Wallet,
 } from "lucide-react";
 import { CashflowEntry, InvoiceRecord } from "@/types/database";
@@ -39,6 +42,10 @@ interface CashbookViewProps {
     }
   ) => Promise<void>;
   onDeleteCashflow: (id: string) => Promise<void>;
+  focusedCashflowId?: string | null;
+  onClearFocusCashflow?: () => void;
+  onNavigateToInvoice?: (invoiceId: string) => void;
+  onNavigateToCustomer?: (customerId: string) => void;
 }
 
 const CATEGORIES = [
@@ -59,6 +66,10 @@ export default function CashbookView({
   onCreateCashflow,
   onUpdateCashflow,
   onDeleteCashflow,
+  focusedCashflowId,
+  onClearFocusCashflow,
+  onNavigateToInvoice,
+  onNavigateToCustomer,
 }: CashbookViewProps) {
   const [typeFilter, setTypeFilter] = useState("all");
   const [catFilter, setCatFilter] = useState("all");
@@ -76,6 +87,15 @@ export default function CashbookView({
     new Date().toISOString().slice(0, 10)
   );
 
+  useEffect(() => {
+    if (!focusedCashflowId) return;
+    const found = cashflowEntries.find((c) => c.id === focusedCashflowId);
+    if (found) {
+      setDetailEntry(found);
+      onClearFocusCashflow?.();
+    }
+  }, [focusedCashflowId, cashflowEntries, onClearFocusCashflow]);
+
   const filtered = cashflowEntries.filter((e) => {
     if (typeFilter !== "all" && e.entryType !== typeFilter) return false;
     if (catFilter !== "all" && e.category !== catFilter) return false;
@@ -84,16 +104,21 @@ export default function CashbookView({
     return true;
   });
 
-  const posIncome = invoices
-    .filter((i) => i.status === "paid")
+  // Tránh cộng trùng: các hóa đơn đã thanh toán đã được lưu thành Phiếu Thu trên cashflow_entries
+  const linkedInvoiceIds = new Set(
+    cashflowEntries.map((e) => e.invoiceId).filter(Boolean)
+  );
+  const legacyUnlinkedPosIncome = invoices
+    .filter((i) => i.status === "paid" && !linkedInvoiceIds.has(i.id))
     .reduce((s, i) => s + i.totalAmount, 0);
-  const manualIncome = filtered
+  const cashflowIncome = filtered
     .filter((e) => e.entryType === "income")
     .reduce((s, e) => s + e.amount, 0);
   const totalExpense = filtered
     .filter((e) => e.entryType === "expense")
     .reduce((s, e) => s + e.amount, 0);
-  const balance = posIncome + manualIncome - totalExpense;
+  const totalIncome = cashflowIncome + legacyUnlinkedPosIncome;
+  const balance = totalIncome - totalExpense;
 
   const exportCsv = () => {
     const rows = [
@@ -167,9 +192,9 @@ export default function CashbookView({
       {/* 3 thẻ tổng hợp quỹ */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <p className="text-xs text-slate-500">Tổng Thu (POS + Phiếu thu)</p>
+          <p className="text-xs text-slate-500">Tổng Thu (Hóa đơn + Phiếu thu)</p>
           <p className="mt-1.5 text-xl font-extrabold text-emerald-600 dark:text-emerald-400">
-            +{formatVnd(posIncome + manualIncome)}
+            +{formatVnd(totalIncome)}
           </p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
@@ -274,6 +299,32 @@ export default function CashbookView({
                     {item.entryDate}
                     {item.description ? ` • ${item.description}` : ""}
                   </p>
+                  {(item.invoiceId || item.customerId) && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      {item.invoiceId && onNavigateToInvoice && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigateToInvoice(item.invoiceId!)}
+                          className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                        >
+                          <Receipt className="h-2.5 w-2.5" />
+                          HĐ {item.invoiceCode ?? "Chi tiết"}
+                          <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                        </button>
+                      )}
+                      {item.customerId && onNavigateToCustomer && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigateToCustomer(item.customerId!)}
+                          className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 hover:bg-violet-100 dark:bg-violet-950/60 dark:text-violet-300"
+                        >
+                          <User className="h-2.5 w-2.5" />
+                          {item.customerName ?? "Khách hàng"}
+                          <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-2">
@@ -368,6 +419,38 @@ export default function CashbookView({
                   {detailEntry.description || "Không có ghi chú thêm"}
                 </p>
               </div>
+              {(detailEntry.invoiceId || detailEntry.customerId) && (
+                <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                  {detailEntry.invoiceId && onNavigateToInvoice && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const invId = detailEntry.invoiceId!;
+                        setDetailEntry(null);
+                        onNavigateToInvoice(invId);
+                      }}
+                      className="btn-press inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-blue-700"
+                    >
+                      <Receipt className="h-3.5 w-3.5" />
+                      Mở Hóa đơn {detailEntry.invoiceCode ?? ""}
+                    </button>
+                  )}
+                  {detailEntry.customerId && onNavigateToCustomer && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cid = detailEntry.customerId!;
+                        setDetailEntry(null);
+                        onNavigateToCustomer(cid);
+                      }}
+                      className="btn-press inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-bold text-violet-700 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-300"
+                    >
+                      <User className="h-3.5 w-3.5" />
+                      Hồ sơ {detailEntry.customerName ?? "Khách"}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}

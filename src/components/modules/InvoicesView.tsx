@@ -1,22 +1,71 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CheckCircle2,
   ClipboardList,
   Download,
+  Edit3,
+  ExternalLink,
   Eye,
+  Minus,
+  Plus,
   Printer,
   Receipt,
+  Trash2,
+  User,
+  Wallet,
 } from "lucide-react";
-import { InvoiceRecord, ShopSettings } from "@/types/database";
+import {
+  CashflowEntry,
+  Customer,
+  InvoiceRecord,
+  Product,
+  ServiceItem,
+  ShopSettings,
+} from "@/types/database";
 import { formatVnd } from "@/data/mockData";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
+import MoneyInput from "@/components/ui/MoneyInput";
+import SearchableAutocomplete from "@/components/ui/SearchableAutocomplete";
+
+interface EditableInvoiceItem {
+  refId?: string;
+  itemType: "service" | "product" | "boarding";
+  itemName: string;
+  qty: number;
+  unitPrice: number;
+}
 
 interface InvoicesViewProps {
   invoices: InvoiceRecord[];
+  customers: Customer[];
+  products: Product[];
+  services: ServiceItem[];
+  cashflowEntries: CashflowEntry[];
   shopSettings: ShopSettings;
+  canEdit: boolean;
+  canDelete: boolean;
+  focusedInvoiceId?: string | null;
+  onClearFocusInvoice?: () => void;
+  onCreateNewInvoice: () => void;
   onConvertOrderToInvoice: (invoiceId: string) => Promise<void>;
+  onUpdateInvoice: (
+    invoiceId: string,
+    payload: {
+      customerId?: string;
+      docType: "invoice" | "order";
+      serviceTag: "retail" | "medical" | "surgery" | "delivery";
+      paymentMethod: "cash" | "transfer" | "card";
+      status: "paid" | "unpaid" | "refunded";
+      notes?: string;
+      discountAmount: number;
+      items: EditableInvoiceItem[];
+    }
+  ) => Promise<void>;
+  onDeleteInvoice: (invoiceId: string) => Promise<void>;
+  onNavigateToCustomer?: (customerId: string) => void;
+  onNavigateToCashflow?: (cashflowId: string) => void;
 }
 
 const SERVICE_TAG_LABEL: Record<InvoiceRecord["serviceTag"], string> = {
@@ -28,8 +77,21 @@ const SERVICE_TAG_LABEL: Record<InvoiceRecord["serviceTag"], string> = {
 
 export default function InvoicesView({
   invoices,
+  customers,
+  products,
+  services,
+  cashflowEntries,
   shopSettings,
+  canEdit,
+  canDelete,
+  focusedInvoiceId,
+  onClearFocusInvoice,
+  onCreateNewInvoice,
   onConvertOrderToInvoice,
+  onUpdateInvoice,
+  onDeleteInvoice,
+  onNavigateToCustomer,
+  onNavigateToCashflow,
 }: InvoicesViewProps) {
   const [docFilter, setDocFilter] = useState<"all" | "invoice" | "order">("all");
   const [tagFilter, setTagFilter] = useState("all");
@@ -41,6 +103,82 @@ export default function InvoicesView({
   const [detailInvoice, setDetailInvoice] = useState<InvoiceRecord | null>(null);
   const [printInvoice, setPrintInvoice] = useState<InvoiceRecord | null>(null);
   const [printSize, setPrintSize] = useState<"k80" | "a5">("k80");
+
+  // State sửa hóa đơn
+  const [editingInvoice, setEditingInvoice] = useState<InvoiceRecord | null>(
+    null
+  );
+  const [editCustomerId, setEditCustomerId] = useState("");
+  const [editDocType, setEditDocType] = useState<"invoice" | "order">("invoice");
+  const [editServiceTag, setEditServiceTag] =
+    useState<InvoiceRecord["serviceTag"]>("retail");
+  const [editPaymentMethod, setEditPaymentMethod] =
+    useState<InvoiceRecord["paymentMethod"]>("cash");
+  const [editStatus, setEditStatus] =
+    useState<InvoiceRecord["status"]>("paid");
+  const [editDiscount, setEditDiscount] = useState<number>(0);
+  const [editNotes, setEditNotes] = useState("");
+  const [editItems, setEditItems] = useState<EditableInvoiceItem[]>([]);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // Tự động mở chi tiết hóa đơn khi điều hướng từ Khách hàng / Sổ quỹ
+  useEffect(() => {
+    if (!focusedInvoiceId) return;
+    const found = invoices.find((i) => i.id === focusedInvoiceId);
+    if (found) {
+      setDetailInvoice(found);
+      onClearFocusInvoice?.();
+    }
+  }, [focusedInvoiceId, invoices, onClearFocusInvoice]);
+
+  const cashflowByInvoice = new Map(
+    cashflowEntries
+      .filter((cf) => Boolean(cf.invoiceId))
+      .map((cf) => [cf.invoiceId!, cf])
+  );
+
+  const openEditModal = (inv: InvoiceRecord) => {
+    setEditingInvoice(inv);
+    setEditCustomerId(inv.customerId ?? "");
+    setEditDocType(inv.docType);
+    setEditServiceTag(inv.serviceTag);
+    setEditPaymentMethod(inv.paymentMethod);
+    setEditStatus(inv.status);
+    setEditDiscount(inv.discountAmount);
+    setEditNotes(inv.notes ?? "");
+    setEditItems(
+      inv.items.map((it) => ({
+        refId: it.refId,
+        itemType: it.itemType,
+        itemName: it.itemName,
+        qty: it.qty,
+        unitPrice: it.unitPrice,
+      }))
+    );
+  };
+
+  const editSubtotal = editItems.reduce(
+    (s, it) => s + it.unitPrice * it.qty,
+    0
+  );
+  const editTotal = Math.max(0, editSubtotal - Math.min(editSubtotal, editDiscount));
+
+  const catalogOptions = [
+    ...services.map((s) => ({
+      id: `svc::${s.id}`,
+      label: s.name,
+      subLabel: `Dịch vụ • ${formatVnd(s.price)}`,
+      badge: "DV",
+      searchKeywords: s.name,
+    })),
+    ...products.map((p) => ({
+      id: `prod::${p.id}`,
+      label: p.name,
+      subLabel: `SKU: ${p.sku} • Tồn: ${p.stockQty} • ${formatVnd(p.sellPrice)}`,
+      badge: "SP",
+      searchKeywords: `${p.sku} ${p.barcode ?? ""}`,
+    })),
+  ];
 
   const filtered = invoices.filter((inv) => {
     if (docFilter !== "all" && inv.docType !== docFilter) return false;
@@ -102,13 +240,22 @@ export default function InvoicesView({
             đặt lịch phẫu thuật.
           </p>
         </div>
-        <button
-          onClick={exportCsv}
-          className="btn-press inline-flex items-center justify-center gap-1.5 self-start rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-        >
-          <Download className="h-4 w-4 text-emerald-600" />
-          Xuất Excel
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            onClick={onCreateNewInvoice}
+            className="btn-press inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-blue-700"
+          >
+            <Plus className="h-4 w-4" />
+            Tạo hóa đơn mới
+          </button>
+          <button
+            onClick={exportCsv}
+            className="btn-press inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <Download className="h-4 w-4 text-emerald-600" />
+            Xuất Excel
+          </button>
+        </div>
       </div>
 
       {/* Bộ lọc gọn gàng cho cả Mobile & Desktop */}
@@ -245,9 +392,34 @@ export default function InvoicesView({
                       : "Ghi nợ"}
                   </span>
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {inv.createdAt} • <strong>{inv.customerName}</strong>
-                </p>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                  <span>{inv.createdAt} •</span>
+                  {inv.customerId && onNavigateToCustomer ? (
+                    <button
+                      type="button"
+                      onClick={() => onNavigateToCustomer(inv.customerId!)}
+                      className="inline-flex items-center gap-1 font-bold text-blue-600 hover:underline dark:text-blue-400"
+                    >
+                      <User className="h-3 w-3" />
+                      {inv.customerName}
+                      <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                    </button>
+                  ) : (
+                    <strong>{inv.customerName}</strong>
+                  )}
+                  {cashflowByInvoice.has(inv.id) && onNavigateToCashflow && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onNavigateToCashflow(cashflowByInvoice.get(inv.id)!.id)
+                      }
+                      className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    >
+                      <Wallet className="h-3 w-3" />
+                      Phiếu thu Sổ quỹ
+                    </button>
+                  )}
+                </div>
                 <p className="truncate text-xs text-slate-600 dark:text-slate-300">
                   {inv.items.map((i) => `${i.itemName} (x${i.qty})`).join(" • ")}
                 </p>
@@ -262,18 +434,27 @@ export default function InvoicesView({
                 <span className="whitespace-nowrap text-base font-extrabold text-blue-600 dark:text-blue-400">
                   {formatVnd(inv.totalAmount)}
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     onClick={() => setDetailInvoice(inv)}
-                    className="btn-press inline-flex items-center gap-1 whitespace-nowrap rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+                    className="btn-press inline-flex items-center gap-1 whitespace-nowrap rounded-xl border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
                   >
                     <Eye className="h-3.5 w-3.5" />
                     Chi tiết
                   </button>
+                  {canEdit && (
+                    <button
+                      onClick={() => openEditModal(inv)}
+                      className="btn-press inline-flex items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      <Edit3 className="h-3.5 w-3.5 text-blue-600" />
+                      Sửa
+                    </button>
+                  )}
                   {inv.docType === "order" && (
                     <button
                       onClick={() => onConvertOrderToInvoice(inv.id)}
-                      className="btn-press inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                      className="btn-press inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       Chuyển HĐ
@@ -281,11 +462,28 @@ export default function InvoicesView({
                   )}
                   <button
                     onClick={() => setPrintInvoice(inv)}
-                    className="btn-press inline-flex items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                    className="btn-press inline-flex items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                   >
                     <Printer className="h-3.5 w-3.5" />
-                    In bill
+                    In
                   </button>
+                  {canDelete && (
+                    <button
+                      onClick={async () => {
+                        if (
+                          window.confirm(
+                            `Xóa hóa đơn ${inv.invoiceCode}? Hệ thống sẽ tự hoàn tồn kho và xóa phiếu thu liên kết trên Sổ quỹ.`
+                          )
+                        ) {
+                          await onDeleteInvoice(inv.id);
+                        }
+                      }}
+                      title="Xóa hóa đơn"
+                      className="btn-press inline-flex items-center justify-center rounded-xl border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50 dark:border-rose-900/60 dark:text-rose-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -310,9 +508,24 @@ export default function InvoicesView({
             <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/70">
               <div>
                 <p className="text-slate-500">Khách hàng</p>
-                <p className="font-bold text-slate-900 dark:text-white">
-                  {detailInvoice.customerName}
-                </p>
+                {detailInvoice.customerId && onNavigateToCustomer ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cid = detailInvoice.customerId!;
+                      setDetailInvoice(null);
+                      onNavigateToCustomer(cid);
+                    }}
+                    className="inline-flex items-center gap-1 font-bold text-blue-600 hover:underline dark:text-blue-400"
+                  >
+                    {detailInvoice.customerName}
+                    <ExternalLink className="h-3 w-3" />
+                  </button>
+                ) : (
+                  <p className="font-bold text-slate-900 dark:text-white">
+                    {detailInvoice.customerName}
+                  </p>
+                )}
               </div>
               <div>
                 <p className="text-slate-500">Ngày lập</p>
@@ -387,7 +600,42 @@ export default function InvoicesView({
               </div>
             </div>
 
-            <div className="flex gap-2">
+            {/* Liên kết Sổ Quỹ nếu đã tạo phiếu thu */}
+            {cashflowByInvoice.has(detailInvoice.id) && onNavigateToCashflow && (
+              <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs dark:border-emerald-900 dark:bg-emerald-950/30">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                  <Wallet className="h-4 w-4" />
+                  Đã ghi nhận Phiếu Thu trên Sổ Quỹ
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cfId = cashflowByInvoice.get(detailInvoice.id)!.id;
+                    setDetailInvoice(null);
+                    onNavigateToCashflow(cfId);
+                  }}
+                  className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:underline dark:text-emerald-300"
+                >
+                  Xem phiếu thu
+                  <ExternalLink className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              {canEdit && (
+                <button
+                  onClick={() => {
+                    const inv = detailInvoice;
+                    setDetailInvoice(null);
+                    openEditModal(inv);
+                  }}
+                  className="btn-press inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
+                >
+                  <Edit3 className="h-3.5 w-3.5 text-blue-600" />
+                  Sửa HĐ
+                </button>
+              )}
               {detailInvoice.docType === "order" && (
                 <button
                   onClick={async () => {
@@ -411,6 +659,276 @@ export default function InvoicesView({
               </button>
             </div>
           </div>
+        )}
+      </SpringModal>
+
+      {/* Modal Sửa Hóa đơn */}
+      <SpringModal
+        open={Boolean(editingInvoice)}
+        onClose={() => setEditingInvoice(null)}
+        title={
+          editingInvoice
+            ? `Chỉnh sửa Hóa đơn ${editingInvoice.invoiceCode}`
+            : ""
+        }
+      >
+        {editingInvoice && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (editItems.length === 0) return;
+              setSavingEdit(true);
+              try {
+                await onUpdateInvoice(editingInvoice.id, {
+                  customerId: editCustomerId || undefined,
+                  docType: editDocType,
+                  serviceTag: editServiceTag,
+                  paymentMethod: editPaymentMethod,
+                  status: editStatus,
+                  notes: editNotes,
+                  discountAmount: editDiscount,
+                  items: editItems,
+                });
+                setEditingInvoice(null);
+              } finally {
+                setSavingEdit(false);
+              }
+            }}
+            className="space-y-3 text-xs"
+          >
+            <div>
+              <label className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">
+                Khách hàng (để trống = Khách lẻ)
+              </label>
+              <select
+                value={editCustomerId}
+                onChange={(e) => setEditCustomerId(e.target.value)}
+                className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                <option value="">Khách lẻ</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.fullName} — {c.phone}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">
+                  Loại chứng từ
+                </label>
+                <select
+                  value={editDocType}
+                  onChange={(e) =>
+                    setEditDocType(e.target.value as "invoice" | "order")
+                  }
+                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  <option value="invoice">Hóa đơn</option>
+                  <option value="order">Đơn đặt hàng / Lịch mổ</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">
+                  Phân loại
+                </label>
+                <select
+                  value={editServiceTag}
+                  onChange={(e) =>
+                    setEditServiceTag(
+                      e.target.value as InvoiceRecord["serviceTag"]
+                    )
+                  }
+                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  <option value="retail">Mua hàng</option>
+                  <option value="medical">Khám bệnh</option>
+                  <option value="delivery">Đặt giao hàng</option>
+                  <option value="surgery">Đặt lịch mổ</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">
+                  Thanh toán
+                </label>
+                <select
+                  value={editPaymentMethod}
+                  onChange={(e) =>
+                    setEditPaymentMethod(
+                      e.target.value as InvoiceRecord["paymentMethod"]
+                    )
+                  }
+                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  <option value="cash">Tiền mặt</option>
+                  <option value="transfer">Chuyển khoản / VietQR</option>
+                  <option value="card">Quẹt thẻ</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">
+                  Trạng thái
+                </label>
+                <select
+                  value={editStatus}
+                  onChange={(e) =>
+                    setEditStatus(e.target.value as InvoiceRecord["status"])
+                  }
+                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                >
+                  <option value="paid">Đã thanh toán (tự lưu Sổ quỹ)</option>
+                  <option value="unpaid">Chưa thanh toán / Ghi nợ</option>
+                  <option value="refunded">Đã hoàn tiền</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Thêm sản phẩm / dịch vụ vào hóa đơn đang sửa */}
+            <div>
+              <label className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">
+                Thêm sản phẩm / dịch vụ vào hóa đơn
+              </label>
+              <SearchableAutocomplete
+                options={catalogOptions}
+                value=""
+                onChange={(picked) => {
+                  if (!picked) return;
+                  if (picked.startsWith("svc::")) {
+                    const id = picked.slice(5);
+                    const svc = services.find((s) => s.id === id);
+                    if (!svc) return;
+                    setEditItems((prev) => [
+                      ...prev,
+                      {
+                        refId: svc.id,
+                        itemType: "service",
+                        itemName: svc.name,
+                        qty: 1,
+                        unitPrice: svc.price,
+                      },
+                    ]);
+                  } else if (picked.startsWith("prod::")) {
+                    const id = picked.slice(6);
+                    const prod = products.find((p) => p.id === id);
+                    if (!prod) return;
+                    setEditItems((prev) => [
+                      ...prev,
+                      {
+                        refId: prod.id,
+                        itemType: "product",
+                        itemName: prod.name,
+                        qty: 1,
+                        unitPrice: prod.sellPrice,
+                      },
+                    ]);
+                  }
+                }}
+                placeholder="Gõ tên sản phẩm hoặc dịch vụ để thêm..."
+              />
+            </div>
+
+            {/* Danh sách dòng hàng */}
+            <div className="max-h-52 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 p-2 dark:border-slate-700">
+              {editItems.map((it, idx) => (
+                <div
+                  key={`${it.itemName}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-2 dark:bg-slate-800/70"
+                >
+                  <span className="min-w-0 flex-1 truncate font-semibold text-slate-900 dark:text-white">
+                    {it.itemName}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <MoneyInput
+                      value={it.unitPrice}
+                      onValueChange={(val) =>
+                        setEditItems((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, unitPrice: val } : row
+                          )
+                        )
+                      }
+                      className="h-7 w-24 rounded-lg border border-slate-200 bg-white px-2 text-right text-xs font-bold dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditItems((prev) =>
+                          prev
+                            .map((row, i) =>
+                              i === idx ? { ...row, qty: row.qty - 1 } : row
+                            )
+                            .filter((r) => r.qty > 0)
+                        )
+                      }
+                      className="rounded-md bg-slate-200 p-1 hover:bg-slate-300 dark:bg-slate-700"
+                    >
+                      <Minus className="h-3 w-3" />
+                    </button>
+                    <span className="w-5 text-center font-bold">{it.qty}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditItems((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, qty: row.qty + 1 } : row
+                          )
+                        )
+                      }
+                      className="rounded-md bg-slate-200 p-1 hover:bg-slate-300 dark:bg-slate-700"
+                    >
+                      <Plus className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {editItems.length === 0 && (
+                <p className="py-3 text-center text-slate-400">
+                  Cần ít nhất 1 sản phẩm hoặc dịch vụ.
+                </p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">
+                  Giảm giá (VNĐ)
+                </label>
+                <MoneyInput
+                  value={editDiscount}
+                  onValueChange={setEditDiscount}
+                  className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-right text-xs font-bold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+              <div className="flex flex-col justify-end rounded-xl bg-blue-50 px-3 py-1.5 text-right dark:bg-blue-950/40">
+                <span className="text-[10px] text-slate-500">Tổng sau sửa</span>
+                <span className="text-sm font-extrabold text-blue-600 dark:text-blue-400">
+                  {formatVnd(editTotal)}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">
+                Ghi chú
+              </label>
+              <input
+                value={editNotes}
+                onChange={(e) => setEditNotes(e.target.value)}
+                placeholder="Ghi chú hóa đơn..."
+                className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingEdit || editItems.length === 0}
+              className="btn-press w-full rounded-xl bg-blue-600 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {savingEdit ? "Đang lưu..." : "Lưu thay đổi & đồng bộ Sổ quỹ"}
+            </button>
+          </form>
         )}
       </SpringModal>
 

@@ -67,6 +67,7 @@ import {
   deleteAppointmentInDb,
   deleteCashflowEntryInDb,
   deleteCustomerInDb,
+  deleteInvoiceInDb,
   deleteMedicalRecordInDb,
   deletePetInDb,
   deletePrescriptionTemplateInDb,
@@ -87,6 +88,7 @@ import {
   updateBoardingRoomStatusInDb,
   updateCashflowEntryInDb,
   updateCustomerInDb,
+  updateInvoiceInDb,
   updatePetInDb,
   updateReminderStatusInDb,
   updateStaffCompensationInDb,
@@ -144,6 +146,24 @@ const ALL_NAV_ITEMS = [
 
 export default function AppShell() {
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [focusCustomerId, setFocusCustomerId] = useState<string | null>(null);
+  const [focusInvoiceId, setFocusInvoiceId] = useState<string | null>(null);
+  const [focusCashflowId, setFocusCashflowId] = useState<string | null>(null);
+
+  const navigateToCustomer = useCallback((customerId: string) => {
+    setFocusCustomerId(customerId);
+    setActiveTab("customers");
+  }, []);
+
+  const navigateToInvoice = useCallback((invoiceId: string) => {
+    setFocusInvoiceId(invoiceId);
+    setActiveTab("invoices");
+  }, []);
+
+  const navigateToCashflow = useCallback((cashflowId: string) => {
+    setFocusCashflowId(cashflowId);
+    setActiveTab("cashbook");
+  }, []);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
@@ -803,14 +823,93 @@ export default function AppShell() {
         i.id === invoiceId ? { ...i, docType: "invoice", status: "paid" } : i
       )
     );
-    pushToast("Đã chuyển Đơn đặt hàng thành Hóa đơn đã thanh toán ✓");
+    pushToast("Đã chuyển Đơn đặt hàng thành Hóa đơn & tự tạo Phiếu Thu Sổ quỹ ✓");
     if (!isLiveSupabase) return;
     const supabase = createClient();
     if (!supabase) return;
     try {
       await convertOrderToInvoiceInDb(supabase, invoiceId);
+      await syncFromSupabase(false);
     } catch {
       pushToast("Lỗi chuyển đổi đơn hàng.", "error");
+    }
+  };
+
+  const handleUpdateInvoice = async (
+    invoiceId: string,
+    payload: {
+      customerId?: string;
+      docType: "invoice" | "order";
+      serviceTag: "retail" | "medical" | "surgery" | "delivery";
+      paymentMethod: "cash" | "transfer" | "card";
+      status: "paid" | "unpaid" | "refunded";
+      notes?: string;
+      discountAmount: number;
+      items: {
+        refId?: string;
+        itemType: "service" | "product" | "boarding";
+        itemName: string;
+        qty: number;
+        unitPrice: number;
+      }[];
+    }
+  ) => {
+    if (!isLiveSupabase) {
+      const subtotal = payload.items.reduce(
+        (s, it) => s + it.unitPrice * it.qty,
+        0
+      );
+      const totalAmount = Math.max(0, subtotal - payload.discountAmount);
+      const cus = customers.find((c) => c.id === payload.customerId);
+      setInvoices((prev) =>
+        prev.map((inv) =>
+          inv.id === invoiceId
+            ? {
+                ...inv,
+                customerId: payload.customerId,
+                customerName: cus?.fullName ?? "Khách lẻ",
+                docType: payload.docType,
+                serviceTag: payload.serviceTag,
+                paymentMethod: payload.paymentMethod,
+                status: payload.status,
+                notes: payload.notes,
+                subtotal,
+                discountAmount: payload.discountAmount,
+                totalAmount,
+                items: payload.items.map((it) => ({
+                  ...it,
+                  lineTotal: it.unitPrice * it.qty,
+                })),
+              }
+            : inv
+        )
+      );
+      pushToast("Đã cập nhật hóa đơn!");
+      return;
+    }
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await updateInvoiceInDb(supabase, invoiceId, payload);
+      await syncFromSupabase(false);
+      pushToast("Đã cập nhật hóa đơn & đồng bộ Sổ quỹ ✓");
+    } catch {
+      pushToast("Lỗi cập nhật hóa đơn.", "error");
+    }
+  };
+
+  const handleDeleteInvoice = async (invoiceId: string) => {
+    setInvoices((prev) => prev.filter((i) => i.id !== invoiceId));
+    setCashflowEntries((prev) => prev.filter((c) => c.invoiceId !== invoiceId));
+    pushToast("Đã xóa hóa đơn, hoàn kho & gỡ phiếu thu liên kết ✓");
+    if (!isLiveSupabase) return;
+    const supabase = createClient();
+    if (!supabase) return;
+    try {
+      await deleteInvoiceInDb(supabase, invoiceId);
+      await syncFromSupabase(false);
+    } catch {
+      pushToast("Lỗi xóa hóa đơn.", "error");
     }
   };
 
@@ -1919,9 +2018,15 @@ export default function AppShell() {
                 <CustomersPetsView
                   customers={customers}
                   medicalRecords={medicalRecords}
+                  invoices={invoices}
+                  cashflowEntries={cashflowEntries}
                   staff={staff}
                   canEdit={canEdit}
                   canDelete={canDelete}
+                  focusedCustomerId={focusCustomerId}
+                  onClearFocusCustomer={() => setFocusCustomerId(null)}
+                  onNavigateToInvoice={navigateToInvoice}
+                  onNavigateToCashflow={navigateToCashflow}
                   onCreateCustomer={handleCreateCustomer}
                   onUpdateCustomer={handleUpdateCustomer}
                   onDeleteCustomer={handleDeleteCustomer}
@@ -1949,17 +2054,38 @@ export default function AppShell() {
                   customers={customers}
                   staff={staff}
                   shopSettings={shopSettings}
+                  canEdit={canEdit}
+                  canDelete={canDelete}
                   onUnifiedCheckout={handleUnifiedCheckout}
                   onSettleDebt={handleSettleDebt}
                   onSaveShopSettings={handleSaveShopSettings}
                   onQuickCreateCustomerWithPet={handleQuickCreateCustomerWithPet}
+                  onUpdateCustomer={handleUpdateCustomer}
+                  onDeleteCustomer={handleDeleteCustomer}
+                  onCreatePet={handleCreatePet}
+                  onUpdatePet={handleUpdatePet}
+                  onDeletePet={handleDeletePet}
+                  onOpenCustomerProfile={navigateToCustomer}
                 />
               )}
               {activeTab === "invoices" && (
                 <InvoicesView
                   invoices={invoices}
+                  customers={customers}
+                  products={products}
+                  services={services}
+                  cashflowEntries={cashflowEntries}
                   shopSettings={shopSettings}
+                  canEdit={canEdit}
+                  canDelete={canDelete}
+                  focusedInvoiceId={focusInvoiceId}
+                  onClearFocusInvoice={() => setFocusInvoiceId(null)}
+                  onCreateNewInvoice={() => setActiveTab("pos")}
                   onConvertOrderToInvoice={handleConvertOrderToInvoice}
+                  onUpdateInvoice={handleUpdateInvoice}
+                  onDeleteInvoice={handleDeleteInvoice}
+                  onNavigateToCustomer={navigateToCustomer}
+                  onNavigateToCashflow={navigateToCashflow}
                 />
               )}
               {activeTab === "spa_consult" && (
@@ -2017,6 +2143,10 @@ export default function AppShell() {
                   invoices={invoices}
                   canEdit={canEdit}
                   canDelete={canDelete}
+                  focusedCashflowId={focusCashflowId}
+                  onClearFocusCashflow={() => setFocusCashflowId(null)}
+                  onNavigateToInvoice={navigateToInvoice}
+                  onNavigateToCustomer={navigateToCustomer}
                   onCreateCashflow={handleCreateCashflow}
                   onUpdateCashflow={handleUpdateCashflow}
                   onDeleteCashflow={handleDeleteCashflow}

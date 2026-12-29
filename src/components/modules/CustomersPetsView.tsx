@@ -1,18 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Camera,
   Edit3,
+  ExternalLink,
   FileHeart,
   PawPrint,
   Plus,
+  Receipt,
   Syringe,
   Trash2,
   User,
   UserPlus,
+  Wallet,
 } from "lucide-react";
-import { Customer, MedicalRecord, Pet, StaffMember } from "@/types/database";
+import {
+  CashflowEntry,
+  Customer,
+  InvoiceRecord,
+  MedicalRecord,
+  Pet,
+  StaffMember,
+} from "@/types/database";
 import { formatVnd } from "@/data/mockData";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
 import SearchableAutocomplete from "@/components/ui/SearchableAutocomplete";
@@ -20,9 +30,15 @@ import SearchableAutocomplete from "@/components/ui/SearchableAutocomplete";
 interface CustomersPetsViewProps {
   customers: Customer[];
   medicalRecords: MedicalRecord[];
+  invoices: InvoiceRecord[];
+  cashflowEntries: CashflowEntry[];
   staff: StaffMember[];
   canEdit: boolean;
   canDelete: boolean;
+  focusedCustomerId?: string | null;
+  onClearFocusCustomer?: () => void;
+  onNavigateToInvoice?: (invoiceId: string) => void;
+  onNavigateToCashflow?: (cashflowId: string) => void;
   onCreateCustomer: (payload: {
     fullName: string;
     phone: string;
@@ -73,9 +89,15 @@ interface CustomersPetsViewProps {
 export default function CustomersPetsView({
   customers,
   medicalRecords,
+  invoices,
+  cashflowEntries,
   staff,
   canEdit,
   canDelete,
+  focusedCustomerId,
+  onClearFocusCustomer,
+  onNavigateToInvoice,
+  onNavigateToCashflow,
   onCreateCustomer,
   onUpdateCustomer,
   onDeleteCustomer,
@@ -94,6 +116,14 @@ export default function CustomersPetsView({
   const [selectedCustomerId, setSelectedCustomerId] = useState(
     customers[0]?.id ?? ""
   );
+
+  useEffect(() => {
+    if (!focusedCustomerId) return;
+    if (customers.some((c) => c.id === focusedCustomerId)) {
+      setSelectedCustomerId(focusedCustomerId);
+      onClearFocusCustomer?.();
+    }
+  }, [focusedCustomerId, customers, onClearFocusCustomer]);
 
   // Modals
   const [openCustomerModal, setOpenCustomerModal] = useState(false);
@@ -527,6 +557,168 @@ export default function CustomersPetsView({
                   ))}
                 </div>
               </div>
+
+              {/* Lịch sử Hóa đơn, Sản phẩm đã mua & Liên kết Sổ quỹ */}
+              {(() => {
+                const customerInvoices = invoices.filter(
+                  (inv) => inv.customerId === selectedCustomer.id
+                );
+                const customerCashflows = cashflowEntries.filter(
+                  (cf) => cf.customerId === selectedCustomer.id
+                );
+                const cashflowByInvoice = new Map(
+                  customerCashflows
+                    .filter((cf) => Boolean(cf.invoiceId))
+                    .map((cf) => [cf.invoiceId!, cf])
+                );
+                const standaloneCashflows = customerCashflows.filter(
+                  (cf) => !cf.invoiceId
+                );
+
+                return (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Receipt className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                        <h4 className="font-semibold text-slate-900 dark:text-white">
+                          Lịch sử Hóa đơn & Hàng hóa đã mua ({customerInvoices.length})
+                        </h4>
+                      </div>
+                      <span className="text-xs font-bold text-blue-600 dark:text-blue-400">
+                        Tổng: {formatVnd(selectedCustomer.totalSpent)}
+                      </span>
+                    </div>
+
+                    <div className="mt-3 space-y-2.5">
+                      {customerInvoices.length === 0 ? (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Khách hàng này chưa có hóa đơn mua hàng hay khám bệnh nào.
+                        </p>
+                      ) : (
+                        customerInvoices.map((inv) => {
+                          const linkedCf = cashflowByInvoice.get(inv.id);
+                          return (
+                            <div
+                              key={inv.id}
+                              className="rounded-xl border border-slate-100 bg-slate-50/80 p-3 text-xs dark:border-slate-800 dark:bg-slate-800/50"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => onNavigateToInvoice?.(inv.id)}
+                                    className="inline-flex items-center gap-1 font-bold text-blue-600 hover:underline dark:text-blue-400"
+                                  >
+                                    {inv.invoiceCode}
+                                    <ExternalLink className="h-3 w-3" />
+                                  </button>
+                                  <span className="text-slate-500">
+                                    • {inv.createdAt}
+                                  </span>
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                      inv.status === "paid"
+                                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                                        : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                                    }`}
+                                  >
+                                    {inv.status === "paid"
+                                      ? "Đã thanh toán"
+                                      : inv.docType === "order"
+                                      ? "Đơn đặt"
+                                      : "Ghi nợ"}
+                                  </span>
+                                </div>
+                                <span className="font-extrabold text-slate-900 dark:text-white">
+                                  {formatVnd(inv.totalAmount)}
+                                </span>
+                              </div>
+
+                              {/* Danh sách sản phẩm / dịch vụ khách đã mua trong hóa đơn */}
+                              <div className="mt-2 space-y-1 border-t border-slate-200/70 pt-2 dark:border-slate-700/70">
+                                {inv.items.map((it, idx) => (
+                                  <div
+                                    key={idx}
+                                    className="flex items-center justify-between gap-2 text-[11px] text-slate-700 dark:text-slate-300"
+                                  >
+                                    <span className="truncate">
+                                      • {it.itemName}{" "}
+                                      <strong className="text-slate-500">
+                                        x{it.qty}
+                                      </strong>
+                                    </span>
+                                    <span className="whitespace-nowrap font-semibold">
+                                      {formatVnd(it.lineTotal)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+
+                              {/* Nút liên kết sang Hóa đơn & Sổ quỹ */}
+                              <div className="mt-2 flex flex-wrap items-center gap-2 pt-1">
+                                {onNavigateToInvoice && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onNavigateToInvoice(inv.id)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300"
+                                  >
+                                    <Receipt className="h-3 w-3" />
+                                    Mở Hóa đơn
+                                  </button>
+                                )}
+                                {linkedCf && onNavigateToCashflow && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onNavigateToCashflow(linkedCf.id)
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                  >
+                                    <Wallet className="h-3 w-3" />
+                                    Xem Phiếu thu Sổ quỹ
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+
+                      {standaloneCashflows.length > 0 && (
+                        <div className="space-y-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                          <p className="text-[11px] font-bold text-slate-500">
+                            Phiếu thu công nợ / giao dịch Sổ quỹ khác:
+                          </p>
+                          {standaloneCashflows.map((cf) => (
+                            <div
+                              key={cf.id}
+                              className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50/60 px-3 py-2 text-xs dark:bg-emerald-950/30"
+                            >
+                              <span className="truncate text-slate-700 dark:text-slate-300">
+                                {cf.entryDate} • {cf.description}
+                              </span>
+                              <div className="flex shrink-0 items-center gap-2">
+                                <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                                  +{formatVnd(cf.amount)}
+                                </span>
+                                {onNavigateToCashflow && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onNavigateToCashflow(cf.id)}
+                                    className="text-[11px] font-bold text-blue-600 hover:underline dark:text-blue-400"
+                                  >
+                                    Sổ quỹ →
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Sổ bệnh án & Tiêm phòng */}
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
