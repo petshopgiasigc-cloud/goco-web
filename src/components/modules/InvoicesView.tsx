@@ -96,12 +96,52 @@ export default function InvoicesView({
   onNavigateToCustomer,
   onNavigateToCashflow,
 }: InvoicesViewProps) {
+  const toLocalIso = (d: Date) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
+
+  const todayIso = toLocalIso(new Date());
   const [docFilter, setDocFilter] = useState<"all" | "invoice" | "order">("all");
-  const [tagFilter, setTagFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
+  const [timePreset, setTimePreset] = useState<
+    "today" | "yesterday" | "week" | "month" | "all" | "custom"
+  >("today");
+  const [fromDate, setFromDate] = useState(todayIso);
+  const [toDate, setToDate] = useState(todayIso);
   const [search, setSearch] = useState("");
+
+  const applyTimePreset = (
+    p: "today" | "yesterday" | "week" | "month" | "all"
+  ) => {
+    const now = new Date();
+    const today = toLocalIso(now);
+    setTimePreset(p);
+    if (p === "today") {
+      setFromDate(today);
+      setToDate(today);
+    } else if (p === "yesterday") {
+      const y = new Date(now);
+      y.setDate(now.getDate() - 1);
+      const yIso = toLocalIso(y);
+      setFromDate(yIso);
+      setToDate(yIso);
+    } else if (p === "week") {
+      const d = new Date(now);
+      const day = d.getDay();
+      const diff = day === 0 ? 6 : day - 1;
+      d.setDate(d.getDate() - diff);
+      setFromDate(toLocalIso(d));
+      setToDate(today);
+    } else if (p === "month") {
+      setFromDate(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`);
+      setToDate(today);
+    } else {
+      setFromDate("");
+      setToDate("");
+    }
+  };
 
   const [detailInvoice, setDetailInvoice] = useState<InvoiceRecord | null>(null);
   const [copyTargetInvoice, setCopyTargetInvoice] =
@@ -185,18 +225,28 @@ export default function InvoicesView({
     })),
   ];
 
+  const customerPhoneMap = new Map(
+    customers.map((c) => [c.id, c.phone.replace(/\s+/g, "").toLowerCase()])
+  );
+
   const filtered = invoices.filter((inv) => {
     if (docFilter !== "all" && inv.docType !== docFilter) return false;
-    if (tagFilter !== "all" && inv.serviceTag !== tagFilter) return false;
-    if (statusFilter !== "all" && inv.status !== statusFilter) return false;
     if (fromDate && inv.createdDateIso < fromDate) return false;
     if (toDate && inv.createdDateIso > toDate) return false;
-    if (
-      search &&
-      !inv.invoiceCode.toLowerCase().includes(search.toLowerCase()) &&
-      !inv.customerName.toLowerCase().includes(search.toLowerCase())
-    )
-      return false;
+    const q = search.trim().toLowerCase();
+    if (q) {
+      const qNoSpace = q.replace(/\s+/g, "");
+      const cusPhone = inv.customerId
+        ? customerPhoneMap.get(inv.customerId) ?? ""
+        : "";
+      const matchCode = inv.invoiceCode.toLowerCase().includes(q);
+      const matchName = inv.customerName.toLowerCase().includes(q);
+      const matchPhone = cusPhone.includes(qNoSpace);
+      const matchItem = inv.items.some((it) =>
+        it.itemName.toLowerCase().includes(q)
+      );
+      if (!matchCode && !matchName && !matchPhone && !matchItem) return false;
+    }
     return true;
   });
 
@@ -263,95 +313,97 @@ export default function InvoicesView({
         </div>
       </div>
 
-      {/* Bộ lọc gọn gàng cho cả Mobile & Desktop */}
-      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
-        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
-          {[
-            { id: "all", label: `Tất cả (${invoices.length})` },
-            {
-              id: "invoice",
-              label: `Hóa đơn (${invoices.filter((i) => i.docType === "invoice").length})`,
-            },
-            {
-              id: "order",
-              label: `Đơn đặt / Lịch mổ (${invoices.filter((i) => i.docType === "order").length})`,
-            },
-          ].map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setDocFilter(t.id as typeof docFilter)}
-              className={`shrink-0 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                docFilter === t.id
-                  ? "bg-blue-600 text-white"
-                  : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+      {/* Bộ lọc gọn: Tìm sản phẩm / tên khách / SĐT + Thời gian (mặc định Hôm nay) */}
+      <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Chọn nhanh thời gian */}
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {[
+              { id: "today", label: "Hôm nay" },
+              { id: "yesterday", label: "Hôm qua" },
+              { id: "week", label: "Tuần này" },
+              { id: "month", label: "Tháng này" },
+              { id: "all", label: "Tất cả" },
+            ].map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() =>
+                  applyTimePreset(
+                    p.id as "today" | "yesterday" | "week" | "month" | "all"
+                  )
+                }
+                className={`shrink-0 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                  timePreset === p.id
+                    ? "bg-blue-600 text-white shadow-2xs"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Chuyển nhanh Hóa đơn / Đơn đặt */}
+          <div className="inline-flex rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
+            {[
+              { id: "all", label: "Tất cả" },
+              { id: "invoice", label: "Hóa đơn" },
+              { id: "order", label: "Đơn đặt" },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setDocFilter(t.id as typeof docFilter)}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                  docFilter === t.id
+                    ? "bg-white text-blue-600 shadow-2xs dark:bg-slate-700 dark:text-blue-300"
+                    : "text-slate-500 dark:text-slate-400"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          <div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+          <div className="sm:col-span-6">
             <label className="mb-1 block text-[11px] font-semibold text-slate-500">
-              Tìm mã đơn / khách
+              Tìm sản phẩm, tên khách, SĐT hoặc mã đơn
             </label>
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Nhập mã đơn, tên khách..."
+              placeholder="Gõ tên sản phẩm, tên khách, SĐT, mã đơn..."
               className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </div>
-          <div>
+          <div className="sm:col-span-3">
             <label className="mb-1 block text-[11px] font-semibold text-slate-500">
-              Phân loại đơn
-            </label>
-            <select
-              value={tagFilter}
-              onChange={(e) => setTagFilter(e.target.value)}
-              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            >
-              <option value="all">Mọi phân loại</option>
-              <option value="retail">Mua hàng</option>
-              <option value="medical">Khám bệnh</option>
-              <option value="delivery">Đặt giao hàng</option>
-              <option value="surgery">Đặt lịch mổ</option>
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
-              Trạng thái thanh toán
-            </label>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            >
-              <option value="all">Mọi trạng thái</option>
-              <option value="paid">Đã thanh toán</option>
-              <option value="unpaid">Chưa thanh toán / Nợ</option>
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
-              Lọc từ ngày
+              Từ ngày
             </label>
             <input
               type="date"
               value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
+              onChange={(e) => {
+                setFromDate(e.target.value);
+                setTimePreset("custom");
+              }}
               className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </div>
-          <div>
+          <div className="sm:col-span-3">
             <label className="mb-1 block text-[11px] font-semibold text-slate-500">
               Đến ngày
             </label>
             <input
               type="date"
               value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
+              onChange={(e) => {
+                setToDate(e.target.value);
+                setTimePreset("custom");
+              }}
               className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </div>
