@@ -55,6 +55,8 @@ export interface Customer {
 
 export interface Appointment {
   id: string;
+  customerId?: string;
+  petId?: string;
   appointmentDate: string; // YYYY-MM-DD
   timeSlot: string;
   staffId: string;
@@ -66,6 +68,7 @@ export interface Appointment {
   serviceName: string;
   category: "clinic" | "vaccine" | "spa" | "surgery";
   status: "scheduled" | "picked_up" | "checked_in" | "completed";
+  isPickup?: boolean;
   notes?: string;
   mapLink?: string;
   pickupAddress?: string;

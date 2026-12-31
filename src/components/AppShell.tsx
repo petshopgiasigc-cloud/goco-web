@@ -115,7 +115,9 @@ import DashboardView from "@/components/modules/DashboardView";
 import AppointmentsView from "@/components/modules/AppointmentsView";
 import CustomersPetsView from "@/components/modules/CustomersPetsView";
 import BoardingView from "@/components/modules/BoardingView";
-import PosInventoryView from "@/components/modules/PosInventoryView";
+import PosInventoryView, {
+  PosPrefillPayload,
+} from "@/components/modules/PosInventoryView";
 import InvoicesView from "@/components/modules/InvoicesView";
 import CashbookView from "@/components/modules/CashbookView";
 import SpaConsultView from "@/components/modules/SpaConsultView";
@@ -149,6 +151,8 @@ export default function AppShell() {
   const [focusCustomerId, setFocusCustomerId] = useState<string | null>(null);
   const [focusInvoiceId, setFocusInvoiceId] = useState<string | null>(null);
   const [focusCashflowId, setFocusCashflowId] = useState<string | null>(null);
+  const [pendingPosPrefill, setPendingPosPrefill] =
+    useState<PosPrefillPayload | null>(null);
 
   const navigateToCustomer = useCallback((customerId: string) => {
     setFocusCustomerId(customerId);
@@ -896,6 +900,120 @@ export default function AppShell() {
     } catch {
       pushToast("Lỗi cập nhật hóa đơn.", "error");
     }
+  };
+
+  const handleCopyInvoiceToPos = (inv: InvoiceRecord) => {
+    const mappedLines: UnifiedPosLine[] = inv.items.map((it, idx) => {
+      const matchedProd =
+        it.itemType === "product"
+          ? products.find(
+              (p) =>
+                (it.refId && p.id === it.refId) ||
+                p.name.toLowerCase() === it.itemName.toLowerCase()
+            )
+          : undefined;
+      const matchedSvc =
+        it.itemType === "service"
+          ? services.find(
+              (s) =>
+                (it.refId && s.id === it.refId) ||
+                s.name.toLowerCase() === it.itemName.toLowerCase()
+            )
+          : undefined;
+      const refId =
+        it.refId || matchedProd?.id || matchedSvc?.id || `copy-${idx}-${Date.now()}`;
+      const prefix =
+        it.itemType === "product"
+          ? "prod"
+          : it.itemType === "boarding"
+          ? "board"
+          : "svc";
+      return {
+        id: `${prefix}-${refId}`,
+        itemType: it.itemType,
+        refId,
+        itemName: it.itemName,
+        unitPrice: it.unitPrice,
+        qty: it.qty,
+        currentStock: matchedProd?.stockQty,
+      };
+    });
+    const cus = inv.customerId
+      ? customers.find((c) => c.id === inv.customerId)
+      : undefined;
+    setPendingPosPrefill({
+      title: `Sao chép ${inv.invoiceCode}`,
+      customerId: inv.customerId,
+      petId: cus?.pets[0]?.id,
+      docType: "invoice",
+      serviceTag: inv.serviceTag,
+      notes: inv.notes
+        ? `${inv.notes} (Sao chép từ ${inv.invoiceCode})`
+        : `Sao chép từ ${inv.invoiceCode}`,
+      lines: mappedLines,
+    });
+    setActiveTab("pos");
+    pushToast(
+      `Đã sao chép ${inv.invoiceCode} sang POS Bán hàng — sẵn sàng thanh toán hoặc thêm sản phẩm!`
+    );
+  };
+
+  const handleCreateInvoiceFromAppointment = (appt: Appointment) => {
+    const cleanPhone = appt.phone.replace(/\s+/g, "");
+    const matchedCus =
+      (appt.customerId
+        ? customers.find((c) => c.id === appt.customerId)
+        : undefined) ??
+      (cleanPhone
+        ? customers.find((c) => c.phone.replace(/\s+/g, "") === cleanPhone)
+        : undefined) ??
+      customers.find(
+        (c) => c.fullName.toLowerCase() === appt.customerName.toLowerCase()
+      );
+    const matchedPet =
+      matchedCus?.pets.find(
+        (p) =>
+          (appt.petId && p.id === appt.petId) ||
+          p.name.toLowerCase() === appt.petName.toLowerCase()
+      ) ?? matchedCus?.pets[0];
+
+    const matchedSvc = services.find(
+      (s) => s.name.toLowerCase() === appt.serviceName.trim().toLowerCase()
+    );
+
+    const line: UnifiedPosLine = {
+      id: matchedSvc ? `svc-${matchedSvc.id}` : `svc-appt-${appt.id}`,
+      itemType: "service",
+      refId: matchedSvc?.id ?? `appt-${appt.id}`,
+      itemName: matchedSvc?.name ?? appt.serviceName,
+      unitPrice: matchedSvc?.price ?? 0,
+      qty: Math.max(1, appt.petCount || 1),
+    };
+
+    setPendingPosPrefill({
+      title: `Lịch ${appt.timeSlot} • ${appt.customerName}`,
+      customerId: matchedCus?.id,
+      petId: matchedPet?.id,
+      docType: "invoice",
+      serviceTag:
+        appt.category === "clinic" ||
+        appt.category === "vaccine" ||
+        appt.category === "surgery"
+          ? "medical"
+          : "retail",
+      notes: [
+        `Từ lịch hẹn ${appt.appointmentDate} ${appt.timeSlot}`,
+        appt.isPickup ? "Đưa đón tận nhà" : "Khách mang đến",
+        appt.notes,
+      ]
+        .filter(Boolean)
+        .join(" • "),
+      lines: [line],
+    });
+    setActiveTab("pos");
+    pushToast(
+      `Đã chuyển lịch hẹn của ${appt.customerName} sang POS Bán hàng!`
+    );
   };
 
   const handleDeleteInvoice = async (invoiceId: string) => {
@@ -2005,6 +2123,7 @@ export default function AppShell() {
               {activeTab === "appointments" && (
                 <AppointmentsView
                   staff={staff}
+                  services={services}
                   appointments={appointments}
                   canEdit={canEdit}
                   canDelete={canDelete}
@@ -2012,6 +2131,9 @@ export default function AppShell() {
                   onUpdateAppointment={handleUpdateAppointment}
                   onUpdateStatus={handleUpdateAppointmentStatus}
                   onDeleteAppointment={handleDeleteAppointment}
+                  onCreateInvoiceFromAppointment={
+                    handleCreateInvoiceFromAppointment
+                  }
                 />
               )}
               {activeTab === "customers" && (
@@ -2066,6 +2188,8 @@ export default function AppShell() {
                   onUpdatePet={handleUpdatePet}
                   onDeletePet={handleDeletePet}
                   onOpenCustomerProfile={navigateToCustomer}
+                  pendingPosPrefill={pendingPosPrefill}
+                  onConsumePosPrefill={() => setPendingPosPrefill(null)}
                 />
               )}
               {activeTab === "invoices" && (
@@ -2084,6 +2208,7 @@ export default function AppShell() {
                   onConvertOrderToInvoice={handleConvertOrderToInvoice}
                   onUpdateInvoice={handleUpdateInvoice}
                   onDeleteInvoice={handleDeleteInvoice}
+                  onCopyInvoiceToPos={handleCopyInvoiceToPos}
                   onNavigateToCustomer={navigateToCustomer}
                   onNavigateToCashflow={navigateToCashflow}
                 />

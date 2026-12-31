@@ -252,7 +252,7 @@ export async function fetchAllGocopetData(
     supabase
       .from("appointments")
       .select(
-        "id, customer_id, pet_id, staff_id, service_id, appointment_date, start_time, status, pet_count, notes, map_link, pickup_address"
+        "id, customer_id, pet_id, staff_id, service_id, service_name, category, is_pickup, appointment_date, start_time, status, pet_count, notes, map_link, pickup_address"
       )
       .order("start_time"),
     supabase
@@ -438,15 +438,24 @@ export async function fetchAllGocopetData(
     const cus = customerMap.get(a.customer_id);
     const pet = a.pet_id ? petMap.get(a.pet_id) : undefined;
     const svc = a.service_id ? serviceMap.get(a.service_id) : undefined;
-    const rawCat = svc?.category;
+    const rawCat = a.category || svc?.category;
+    const resolvedServiceName =
+      (a.service_name && a.service_name.trim()) ||
+      svc?.name ||
+      "Khám tổng quát";
     const isSurgery =
+      rawCat === "surgery" ||
       (a.notes ?? "").toLowerCase().includes("mổ") ||
-      (svc?.name ?? "").toLowerCase().includes("mổ");
-    const cat: Appointment["category"] = isSurgery
-      ? "surgery"
-      : rawCat === "vaccine" || rawCat === "spa"
-      ? rawCat
-      : "clinic";
+      resolvedServiceName.toLowerCase().includes("mổ");
+    const cat: Appointment["category"] =
+      rawCat === "spa" ||
+      rawCat === "vaccine" ||
+      rawCat === "clinic" ||
+      rawCat === "surgery"
+        ? rawCat
+        : isSurgery
+        ? "surgery"
+        : "clinic";
     const status: Appointment["status"] =
       a.status === "completed" ||
       a.status === "checked_in" ||
@@ -456,6 +465,8 @@ export async function fetchAllGocopetData(
 
     return {
       id: a.id,
+      customerId: a.customer_id ?? undefined,
+      petId: a.pet_id ?? undefined,
       appointmentDate: toIsoDate(a.appointment_date),
       timeSlot: normalizeTimeSlot(a.start_time),
       staffId: a.staff_id ?? staff[0]?.id ?? "",
@@ -464,9 +475,10 @@ export async function fetchAllGocopetData(
       petName: pet?.name ?? "Thú cưng",
       petSpecies: pet?.species ?? "dog",
       petCount: Number(a.pet_count ?? 1),
-      serviceName: svc?.name ?? "Khám tổng quát",
+      serviceName: resolvedServiceName,
       category: cat,
       status,
+      isPickup: Boolean(a.is_pickup || a.pickup_address || a.map_link),
       notes: a.notes ?? undefined,
       mapLink: a.map_link ?? undefined,
       pickupAddress: a.pickup_address ?? undefined,
@@ -917,7 +929,7 @@ export async function createAppointmentInDb(
   const { data: svc } = await supabase
     .from("services")
     .select("id")
-    .ilike("name", `%${item.serviceName.split(" ")[0]}%`)
+    .ilike("name", item.serviceName.trim())
     .limit(1)
     .maybeSingle();
 
@@ -926,14 +938,17 @@ export async function createAppointmentInDb(
     pet_id: petId,
     staff_id: item.staffId || null,
     service_id: svc?.id ?? null,
+    service_name: item.serviceName.trim() || "Dịch vụ Gocopet",
+    category: item.category,
+    is_pickup: Boolean(item.isPickup),
     appointment_date:
       item.appointmentDate || new Date().toISOString().slice(0, 10),
     start_time: item.timeSlot,
     status: item.status || "scheduled",
     pet_count: item.petCount || 1,
     notes: item.notes?.trim() || null,
-    map_link: item.mapLink?.trim() || null,
-    pickup_address: item.pickupAddress?.trim() || null,
+    map_link: item.isPickup ? item.mapLink?.trim() || null : null,
+    pickup_address: item.isPickup ? item.pickupAddress?.trim() || null : null,
   });
   if (apptError) throw apptError;
 }
@@ -945,7 +960,7 @@ export async function updateAppointmentInDb(
   const { data: svc } = await supabase
     .from("services")
     .select("id")
-    .ilike("name", `%${item.serviceName.split(" ")[0]}%`)
+    .ilike("name", item.serviceName.trim())
     .limit(1)
     .maybeSingle();
 
@@ -955,11 +970,14 @@ export async function updateAppointmentInDb(
       appointment_date: item.appointmentDate,
       start_time: item.timeSlot,
       service_id: svc?.id ?? null,
+      service_name: item.serviceName.trim() || "Dịch vụ Gocopet",
+      category: item.category,
+      is_pickup: Boolean(item.isPickup),
       status: item.status,
       pet_count: item.petCount || 1,
       notes: item.notes?.trim() || null,
-      map_link: item.mapLink?.trim() || null,
-      pickup_address: item.pickupAddress?.trim() || null,
+      map_link: item.isPickup ? item.mapLink?.trim() || null : null,
+      pickup_address: item.isPickup ? item.pickupAddress?.trim() || null : null,
     })
     .eq("id", item.id);
   if (error) throw error;
@@ -1155,6 +1173,15 @@ export interface UnifiedPosLine {
   currentStock?: number;
 }
 
+function toNullableUuid(val?: string | null): string | null {
+  if (!val) return null;
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    val
+  )
+    ? val
+    : null;
+}
+
 export async function checkoutUnifiedPosInDb(
   supabase: SupabaseClient,
   payload: {
@@ -1203,7 +1230,7 @@ export async function checkoutUnifiedPosInDb(
     payload.lines.map((line) => ({
       invoice_id: invoice.id,
       item_type: line.itemType,
-      ref_id: line.refId,
+      ref_id: toNullableUuid(line.refId),
       item_name: line.itemName,
       qty: line.qty,
       unit_price: line.unitPrice,
@@ -1436,7 +1463,7 @@ export async function updateInvoiceInDb(
     await supabase.from("invoice_items").insert(
       payload.items.map((it) => ({
         invoice_id: invoiceId,
-        ref_id: it.refId || null,
+        ref_id: toNullableUuid(it.refId),
         item_type: it.itemType,
         item_name: it.itemName,
         qty: it.qty,

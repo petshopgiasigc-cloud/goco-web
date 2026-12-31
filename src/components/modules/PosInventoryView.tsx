@@ -22,6 +22,7 @@ import {
   Settings,
   ShoppingBag,
   ShoppingCart,
+  SlidersHorizontal,
   Stethoscope,
   Syringe,
   Trash2,
@@ -116,6 +117,18 @@ interface PosInventoryViewProps {
   ) => Promise<void>;
   onDeletePet: (id: string) => Promise<void>;
   onOpenCustomerProfile?: (customerId: string) => void;
+  pendingPosPrefill?: PosPrefillPayload | null;
+  onConsumePosPrefill?: () => void;
+}
+
+export interface PosPrefillPayload {
+  title?: string;
+  customerId?: string;
+  petId?: string;
+  docType: "invoice" | "order";
+  serviceTag: "retail" | "medical" | "surgery" | "delivery";
+  notes?: string;
+  lines: UnifiedPosLine[];
 }
 
 interface PosDraftTab {
@@ -182,6 +195,8 @@ export default function PosInventoryView({
   onUpdatePet,
   onDeletePet,
   onOpenCustomerProfile,
+  pendingPosPrefill,
+  onConsumePosPrefill,
 }: PosInventoryViewProps) {
   // Quản lý nhiều Hóa đơn lưu tạm kiểu KiotViet + tự động lưu localStorage chống tắt máy đột ngột
   const defaultVetId = staff[0]?.id ?? "";
@@ -230,6 +245,60 @@ export default function PosInventoryView({
       // ignore quota error
     }
   }, [drafts, activeDraftId, draftsHydrated]);
+
+  // Nhận dữ liệu tạo hóa đơn từ Sao chép Hóa đơn hoặc từ Đặt lịch hoàn thành
+  useEffect(() => {
+    if (!draftsHydrated || !pendingPosPrefill) return;
+    setDrafts((prev) => {
+      const current = prev.find((d) => d.id === activeDraftId) ?? prev[0];
+      const isCurrentEmpty =
+        current &&
+        current.lines.length === 0 &&
+        !current.selectedCustomerId &&
+        !current.orderNotes;
+
+      if (isCurrentEmpty) {
+        const updated: PosDraftTab = {
+          ...current,
+          name: pendingPosPrefill.title || current.name,
+          selectedCustomerId: pendingPosPrefill.customerId ?? "",
+          medPetId: pendingPosPrefill.petId ?? "",
+          docType: pendingPosPrefill.docType,
+          serviceTag: pendingPosPrefill.serviceTag,
+          orderNotes: pendingPosPrefill.notes ?? "",
+          lines: pendingPosPrefill.lines,
+        };
+        setActiveDraftId(updated.id);
+        return prev.map((d) => (d.id === current.id ? updated : d));
+      }
+
+      const nextNum =
+        prev.reduce((max, d) => {
+          const m = d.name.match(/(\d+)$/);
+          return Math.max(max, m ? Number(m[1]) : 0);
+        }, prev.length) + 1;
+      const fresh = createEmptyDraft(nextNum, defaultVetId);
+      const filled: PosDraftTab = {
+        ...fresh,
+        name: pendingPosPrefill.title || fresh.name,
+        selectedCustomerId: pendingPosPrefill.customerId ?? "",
+        medPetId: pendingPosPrefill.petId ?? "",
+        docType: pendingPosPrefill.docType,
+        serviceTag: pendingPosPrefill.serviceTag,
+        orderNotes: pendingPosPrefill.notes ?? "",
+        lines: pendingPosPrefill.lines,
+      };
+      setActiveDraftId(filled.id);
+      return [...prev, filled];
+    });
+    onConsumePosPrefill?.();
+  }, [
+    draftsHydrated,
+    pendingPosPrefill,
+    activeDraftId,
+    defaultVetId,
+    onConsumePosPrefill,
+  ]);
 
   const currentDraft =
     drafts.find((d) => d.id === activeDraftId) ?? drafts[0];
@@ -339,6 +408,7 @@ export default function PosInventoryView({
   const [goodsSubFilter, setGoodsSubFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [rxWeightKg, setRxWeightKg] = useState<number>(4);
   const [posLimit, setPosLimit] = useState(48);
 
@@ -623,7 +693,7 @@ export default function PosInventoryView({
     <div className="pb-44 lg:flex lg:items-start lg:gap-4 lg:pb-4">
       <div className="min-w-0 flex-1 space-y-3.5">
       {/* 1 & 2. ĐẦU TRANG CỐ ĐỊNH KHÔNG CHẠY KHI LĂN CHUỘT: TAB LƯU TẠM + KHÁCH HÀNG + TAG ĐƠN + TÌM KIẾM + TAG DANH MỤC */}
-      <div className="glass-surface sticky top-16 z-20 space-y-2.5 rounded-2xl border border-slate-200/90 p-3 shadow-sm sm:p-3.5 dark:border-slate-800">
+      <div className="glass-surface sticky top-16 z-20 space-y-2 rounded-2xl border border-slate-200/90 p-2.5 shadow-sm sm:space-y-2.5 sm:p-3.5 dark:border-slate-800">
         {/* Thanh Hóa đơn lưu tạm kiểu KiotViet (chuyển qua lại khi có khách khám + khách mua hàng) */}
         <div className="flex items-center gap-1.5 border-b border-slate-200/80 pb-2 dark:border-slate-800">
           <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto">
@@ -1070,9 +1140,9 @@ export default function PosInventoryView({
           )}
         </div>
 
-        {/* TÌM KIẾM GỘP MÃ VẠCH + TAG DANH MỤC (CỐ ĐỊNH CHUNG TRONG KHUNG ĐẦU TRANG) */}
-        <div className="space-y-2 border-t border-slate-200/80 pt-2.5 dark:border-slate-800">
-        <form onSubmit={handleUnifiedSearchSubmit} className="flex items-center gap-2">
+        {/* TÌM KIẾM GỘP MÃ VẠCH + BỘ LỌC (MOBILE) / TAG DANH MỤC (DESKTOP) */}
+        <div className="space-y-2 border-t border-slate-200/80 pt-2 dark:border-slate-800">
+        <form onSubmit={handleUnifiedSearchSubmit} className="flex items-center gap-1.5 sm:gap-2">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <input
@@ -1081,23 +1151,58 @@ export default function PosInventoryView({
                 setSearchQuery(e.target.value);
                 setPosLimit(48);
               }}
-              placeholder="Tìm dịch vụ, thuốc, hàng hóa hoặc quét mã vạch / SKU (+ Enter)..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-3 text-xs focus:border-blue-500 focus:bg-white focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              placeholder="Tìm sản phẩm, dịch vụ, mã vạch..."
+              className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 text-xs focus:border-blue-500 focus:bg-white focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </div>
+          {/* Nút Bộ lọc gọn cho Điện thoại (thay cho dãy tag dài để danh sách sản phẩm rộng hơn) */}
+          <button
+            type="button"
+            onClick={() => setMobileFilterOpen(true)}
+            className={`btn-press inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-bold lg:hidden ${
+              activeCat !== "all" || goodsSubFilter !== "all"
+                ? "border-blue-600 bg-blue-600 text-white"
+                : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span className="max-w-[78px] truncate">
+              {activeCat === "all" && goodsSubFilter === "all"
+                ? "Bộ lọc"
+                : activeCat === "prescriptions"
+                ? "Toa mẫu"
+                : activeCat === "spa"
+                ? "Spa"
+                : activeCat === "clinic"
+                ? "Khám/Vac"
+                : activeCat === "injection"
+                ? "Thuốc chích"
+                : activeCat === "boarding"
+                ? "Chuồng"
+                : goodsSubFilter === "food"
+                ? "Thức ăn"
+                : goodsSubFilter === "medicine"
+                ? "Thuốc"
+                : goodsSubFilter === "accessory"
+                ? "Phụ kiện"
+                : goodsSubFilter === "hygiene"
+                ? "Vệ sinh"
+                : "Hàng hóa"}
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => setScannerOpen(true)}
             title="Quét mã vạch bằng Camera"
-            className="btn-press inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+            className="btn-press inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-2.5 text-xs font-bold text-blue-700 hover:bg-blue-100 sm:px-3 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
           >
             <ScanBarcode className="h-4 w-4" />
             <span className="hidden sm:inline">Quét mã</span>
           </button>
         </form>
 
-        {/* Thanh danh mục cuộn ngang gọn gàng không tràn */}
-        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        {/* Thanh danh mục trực tiếp trên Desktop (trên Mobile nằm trong nút Bộ lọc để rộng rãi) */}
+        <div className="no-scrollbar hidden items-center gap-1.5 overflow-x-auto pb-0.5 lg:flex">
           {[
             { id: "all", label: "Tất cả" },
             { id: "prescriptions", label: `Toa thuốc mẫu (${prescriptionTemplates.length})` },
@@ -1122,7 +1227,7 @@ export default function PosInventoryView({
         </div>
 
         {(activeCat === "all" || activeCat === "goods") && (
-          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pt-1">
+          <div className="no-scrollbar hidden items-center gap-1.5 overflow-x-auto pt-1 lg:flex">
             {[
               { id: "all", label: "Mọi hàng hóa" },
               { id: "food", label: "Thức ăn / Pate" },
@@ -2608,6 +2713,108 @@ export default function PosInventoryView({
             {editingPosPetId ? "Lưu thông tin thú cưng" : "Thêm thú cưng"}
           </button>
         </form>
+      </SpringModal>
+
+      {/* Modal Bộ lọc Danh mục sản phẩm / dịch vụ dành riêng cho Điện thoại */}
+      <SpringModal
+        open={mobileFilterOpen}
+        onClose={() => setMobileFilterOpen(false)}
+        title="Bộ lọc Sản phẩm & Dịch vụ"
+      >
+        <div className="space-y-4">
+          <div>
+            <p className="mb-2 text-xs font-bold text-slate-500 uppercase">
+              Nhóm danh mục chính
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { id: "all", label: "Tất cả" },
+                {
+                  id: "prescriptions",
+                  label: `Toa thuốc mẫu (${prescriptionTemplates.length})`,
+                },
+                { id: "spa", label: "Dịch vụ Spa" },
+                { id: "clinic", label: "Khám & Vaccine" },
+                { id: "injection", label: "Thuốc chích" },
+                { id: "goods", label: "Hàng hóa Petshop" },
+                { id: "boarding", label: "Lưu chuồng" },
+              ].map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveCat(c.id as typeof activeCat);
+                    if (c.id !== "all" && c.id !== "goods") {
+                      setGoodsSubFilter("all");
+                      setMobileFilterOpen(false);
+                    }
+                  }}
+                  className={`btn-press rounded-xl px-3 py-2.5 text-left text-xs font-bold transition ${
+                    activeCat === c.id
+                      ? "bg-blue-600 text-white shadow-xs"
+                      : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {(activeCat === "all" || activeCat === "goods") && (
+            <div>
+              <p className="mb-2 text-xs font-bold text-slate-500 uppercase">
+                Phân loại Hàng hóa Petshop
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: "all", label: "Mọi hàng hóa" },
+                  { id: "food", label: "Thức ăn / Pate" },
+                  { id: "medicine", label: "Thuốc thú y" },
+                  { id: "accessory", label: "Phụ kiện" },
+                  { id: "hygiene", label: "Sữa tắm / Vệ sinh" },
+                ].map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => {
+                      setGoodsSubFilter(sub.id);
+                      setMobileFilterOpen(false);
+                    }}
+                    className={`btn-press rounded-xl border px-3 py-2 text-left text-xs font-semibold transition ${
+                      goodsSubFilter === sub.id
+                        ? "border-slate-900 bg-slate-900 text-white dark:border-sky-500 dark:bg-sky-600"
+                        : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveCat("all");
+                setGoodsSubFilter("all");
+                setMobileFilterOpen(false);
+              }}
+              className="btn-press flex-1 rounded-xl border border-slate-200 py-2.5 text-xs font-bold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+            >
+              Đặt lại tất cả
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileFilterOpen(false)}
+              className="btn-press flex-1 rounded-xl bg-blue-600 py-2.5 text-xs font-bold text-white"
+            >
+              Áp dụng
+            </button>
+          </div>
+        </div>
       </SpringModal>
 
       <BarcodeScannerModal

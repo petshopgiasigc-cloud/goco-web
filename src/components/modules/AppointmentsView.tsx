@@ -3,20 +3,24 @@
 import { useState } from "react";
 import {
   Calendar,
+  Car,
   Edit3,
   MapPin,
   Plus,
+  Receipt,
   Scissors,
   Stethoscope,
+  Store,
   Trash2,
   UserCheck,
 } from "lucide-react";
-import { Appointment, StaffMember } from "@/types/database";
+import { Appointment, ServiceItem, StaffMember } from "@/types/database";
 import { TIME_SLOTS } from "@/data/mockData";
 import { SpringModal } from "@/components/ui/MotionPrimitives";
 
 interface AppointmentsViewProps {
   staff: StaffMember[];
+  services: ServiceItem[];
   appointments: Appointment[];
   canEdit: boolean;
   canDelete: boolean;
@@ -24,6 +28,7 @@ interface AppointmentsViewProps {
   onUpdateAppointment: (item: Appointment) => void;
   onUpdateStatus: (id: string, status: Appointment["status"]) => void;
   onDeleteAppointment: (id: string) => void;
+  onCreateInvoiceFromAppointment: (appt: Appointment) => void;
 }
 
 const STATUS_META: Record<
@@ -50,6 +55,7 @@ const STATUS_META: Record<
 };
 
 export default function AppointmentsView({
+  services,
   appointments,
   canEdit,
   canDelete,
@@ -57,6 +63,7 @@ export default function AppointmentsView({
   onUpdateAppointment,
   onUpdateStatus,
   onDeleteAppointment,
+  onCreateInvoiceFromAppointment,
 }: AppointmentsViewProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingAppt, setEditingAppt] = useState<Appointment | null>(null);
@@ -69,7 +76,11 @@ export default function AppointmentsView({
   const [category, setCategory] = useState<
     "clinic" | "vaccine" | "spa" | "surgery"
   >("spa");
-  const [selectedSlot, setSelectedSlot] = useState(TIME_SLOTS[0]);
+  const [selectedDate, setSelectedDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [selectedSlot, setSelectedSlot] = useState("08:00");
+  const [isPickup, setIsPickup] = useState(false);
   const [notes, setNotes] = useState("");
   const [mapLink, setMapLink] = useState("");
   const [pickupAddress, setPickupAddress] = useState("");
@@ -79,6 +90,9 @@ export default function AppointmentsView({
   );
   const [filterCategory, setFilterCategory] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
+  const [filterPickup, setFilterPickup] = useState<"all" | "pickup" | "walkin">(
+    "all"
+  );
 
   const dayAppointments = appointments.filter(
     (a) => !filterDate || !a.appointmentDate || a.appointmentDate === filterDate
@@ -87,6 +101,8 @@ export default function AppointmentsView({
   const filteredAppointments = dayAppointments.filter((a) => {
     if (filterCategory !== "all" && a.category !== filterCategory) return false;
     if (filterStatus !== "all" && a.status !== filterStatus) return false;
+    if (filterPickup === "pickup" && !a.isPickup) return false;
+    if (filterPickup === "walkin" && a.isPickup) return false;
     return true;
   });
 
@@ -96,6 +112,7 @@ export default function AppointmentsView({
   const surgeryPetsCount = dayAppointments
     .filter((a) => a.category === "surgery")
     .reduce((s, a) => s + (a.petCount || 1), 0);
+  const pickupCount = dayAppointments.filter((a) => a.isPickup).length;
 
   const openQuickSlot = (slot: string) => {
     setEditingAppt(null);
@@ -106,7 +123,9 @@ export default function AppointmentsView({
     setPetCount("1");
     setServiceName("Combo Cắt tỉa Spa");
     setCategory("spa");
+    setSelectedDate(filterDate || new Date().toISOString().slice(0, 10));
     setSelectedSlot(slot);
+    setIsPickup(false);
     setNotes("");
     setMapLink("");
     setPickupAddress("");
@@ -122,7 +141,11 @@ export default function AppointmentsView({
     setPetCount(String(appt.petCount || 1));
     setServiceName(appt.serviceName);
     setCategory(appt.category);
-    setSelectedSlot(appt.timeSlot);
+    setSelectedDate(
+      appt.appointmentDate || new Date().toISOString().slice(0, 10)
+    );
+    setSelectedSlot(appt.timeSlot || "08:00");
+    setIsPickup(Boolean(appt.isPickup));
     setNotes(appt.notes ?? "");
     setMapLink(appt.mapLink ?? "");
     setPickupAddress(appt.pickupAddress ?? "");
@@ -135,8 +158,14 @@ export default function AppointmentsView({
 
     const payload: Appointment = {
       id: editingAppt ? editingAppt.id : `ap-${Date.now()}`,
-      appointmentDate: editingAppt ? editingAppt.appointmentDate : filterDate,
-      timeSlot: selectedSlot,
+      customerId: editingAppt?.customerId,
+      petId: editingAppt?.petId,
+      appointmentDate:
+        selectedDate ||
+        editingAppt?.appointmentDate ||
+        filterDate ||
+        new Date().toISOString().slice(0, 10),
+      timeSlot: selectedSlot || "08:00",
       staffId: "",
       customerName: customerName.trim(),
       phone: phone.trim(),
@@ -146,9 +175,10 @@ export default function AppointmentsView({
       serviceName: serviceName.trim() || "Dịch vụ Gocopet",
       category,
       status: editingAppt ? editingAppt.status : "scheduled",
+      isPickup,
       notes: notes.trim() || undefined,
-      mapLink: mapLink.trim() || undefined,
-      pickupAddress: pickupAddress.trim() || undefined,
+      mapLink: isPickup ? mapLink.trim() || undefined : undefined,
+      pickupAddress: isPickup ? pickupAddress.trim() || undefined : undefined,
     };
 
     if (editingAppt) {
@@ -162,6 +192,7 @@ export default function AppointmentsView({
     setPhone("");
     setPetName("");
     setPetCount("1");
+    setIsPickup(false);
     setNotes("");
     setMapLink("");
     setPickupAddress("");
@@ -199,10 +230,14 @@ export default function AppointmentsView({
               <Stethoscope className="h-3.5 w-3.5" />
               Lịch mổ trong ngày: {surgeryPetsCount} bé
             </span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+              <Car className="h-3.5 w-3.5" />
+              Đưa đón: {pickupCount} đơn
+            </span>
           </div>
         </div>
         <button
-          onClick={() => openQuickSlot(TIME_SLOTS[0])}
+          onClick={() => openQuickSlot("08:00")}
           className="btn-press inline-flex items-center justify-center gap-2 self-start rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-blue-700"
         >
           <Plus className="h-4 w-4" />
@@ -211,7 +246,7 @@ export default function AppointmentsView({
       </div>
 
       {/* Bộ lọc gọn gàng */}
-      <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-2 lg:grid-cols-4 lg:items-end dark:border-slate-800 dark:bg-slate-900">
+      <div className="grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 sm:grid-cols-2 lg:grid-cols-5 lg:items-end dark:border-slate-800 dark:bg-slate-900">
         <div className="min-w-0">
           <label className="mb-1 block text-[11px] font-semibold text-slate-500">
             Ngày xem lịch hẹn
@@ -255,11 +290,28 @@ export default function AppointmentsView({
             <option value="completed">Hoàn thành</option>
           </select>
         </div>
+        <div className="min-w-0">
+          <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+            Hình thức nhận bé
+          </label>
+          <select
+            value={filterPickup}
+            onChange={(e) =>
+              setFilterPickup(e.target.value as "all" | "pickup" | "walkin")
+            }
+            className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+          >
+            <option value="all">Tất cả (Đưa đón & Mang đến)</option>
+            <option value="pickup">🚗 Chỉ đơn Đưa đón</option>
+            <option value="walkin">🏠 Khách mang đến</option>
+          </select>
+        </div>
         <button
           onClick={() => {
             setFilterDate(new Date().toISOString().slice(0, 10));
             setFilterCategory("all");
             setFilterStatus("all");
+            setFilterPickup("all");
           }}
           className="h-10 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-600 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300"
         >
@@ -343,13 +395,31 @@ export default function AppointmentsView({
                           </div>
                         </div>
 
-                        <p className="mt-1 font-semibold opacity-95">
-                          {appt.serviceName}
-                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold opacity-95">
+                            {appt.serviceName}
+                          </span>
+                          {appt.isPickup ? (
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs">
+                              <Car className="h-3 w-3" />
+                              Đưa đón
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-white/75 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-900/60 dark:text-slate-300">
+                              <Store className="h-2.5 w-2.5" />
+                              Khách mang đến
+                            </span>
+                          )}
+                        </div>
                         <p className="mt-0.5 text-[11px] opacity-80">
                           {appt.customerName}
                           {appt.phone ? ` • ${appt.phone}` : ""}
                         </p>
+                        {appt.isPickup && appt.pickupAddress && (
+                          <p className="mt-1 truncate text-[11px] font-medium text-amber-900 dark:text-amber-200">
+                            📍 {appt.pickupAddress}
+                          </p>
+                        )}
 
                         {appt.notes && (
                           <p className="mt-1.5 rounded-lg bg-white/65 px-2 py-1 text-[11px] italic dark:bg-slate-900/40">
@@ -376,21 +446,33 @@ export default function AppointmentsView({
                             <option value="completed">Hoàn thành</option>
                           </select>
 
-                          {(appt.mapLink || appt.pickupAddress) && (
-                            <a
-                              href={
-                                appt.mapLink ||
-                                `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                                  appt.pickupAddress || ""
-                                )}`
-                              }
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-white/90 px-2.5 py-1 text-[11px] font-bold text-blue-700 shadow-2xs dark:bg-slate-900 dark:text-blue-300"
+                          {appt.isPickup &&
+                            (appt.mapLink || appt.pickupAddress) && (
+                              <a
+                                href={
+                                  appt.mapLink ||
+                                  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                                    appt.pickupAddress || ""
+                                  )}`
+                                }
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-white/90 px-2.5 py-1 text-[11px] font-bold text-blue-700 shadow-2xs dark:bg-slate-900 dark:text-blue-300"
+                              >
+                                <MapPin className="h-3 w-3" />
+                                Ghim Maps
+                              </a>
+                            )}
+
+                          {appt.status === "completed" && (
+                            <button
+                              type="button"
+                              onClick={() => onCreateInvoiceFromAppointment(appt)}
+                              className="btn-press inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs hover:bg-blue-700"
                             >
-                              <MapPin className="h-3 w-3" />
-                              Ghim Maps
-                            </a>
+                              <Receipt className="h-3 w-3" />
+                              Tạo hóa đơn → POS
+                            </button>
                           )}
                         </div>
                       </div>
@@ -476,22 +558,30 @@ export default function AppointmentsView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                Khung giờ hẹn
+                Ngày hẹn
               </label>
-              <select
+              <input
+                type="date"
+                required
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-base sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Giờ hẹn (nhập bất kỳ giờ nào)
+              </label>
+              <input
+                type="time"
+                required
                 value={selectedSlot}
                 onChange={(e) => setSelectedSlot(e.target.value)}
-                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              >
-                {TIME_SLOTS.map((slot) => (
-                  <option key={slot} value={slot}>
-                    {slot}
-                  </option>
-                ))}
-              </select>
+                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-base font-bold sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
             </div>
             <div>
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -504,7 +594,7 @@ export default function AppointmentsView({
                     e.target.value as "clinic" | "vaccine" | "spa" | "surgery"
                   )
                 }
-                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-base sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               >
                 <option value="spa">Spa / Cắt tỉa</option>
                 <option value="surgery">Đặt lịch mổ</option>
@@ -514,16 +604,40 @@ export default function AppointmentsView({
             </div>
           </div>
 
+          {/* Chọn nhanh khung giờ phổ biến */}
+          <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+            {TIME_SLOTS.map((slot) => (
+              <button
+                key={slot}
+                type="button"
+                onClick={() => setSelectedSlot(slot)}
+                className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-bold transition ${
+                  selectedSlot === slot
+                    ? "bg-blue-600 text-white"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                }`}
+              >
+                {slot}
+              </button>
+            ))}
+          </div>
+
           <div>
             <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Tên dịch vụ
+              Tên dịch vụ (chọn gợi ý hoặc gõ tự do)
             </label>
             <input
+              list="gocopet-appointment-services"
               value={serviceName}
               onChange={(e) => setServiceName(e.target.value)}
-              placeholder="VD: Tắm cắt 2 bé Poodle"
+              placeholder="VD: Tắm cắt 2 bé Poodle, Triệt sản mèo cái..."
               className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
+            <datalist id="gocopet-appointment-services">
+              {services.map((s) => (
+                <option key={s.id} value={s.name} />
+              ))}
+            </datalist>
           </div>
 
           <div>
@@ -538,23 +652,54 @@ export default function AppointmentsView({
             />
           </div>
 
-          <div className="space-y-2 rounded-xl border border-blue-100 bg-blue-50/50 p-3 dark:border-blue-900/50 dark:bg-blue-950/20">
-            <label className="flex items-center gap-1.5 text-xs font-bold text-blue-700 dark:text-blue-300">
-              <MapPin className="h-3.5 w-3.5" />
-              Đưa đón (Ghim Google Maps)
+          {/* Tag hình thức nhận bé: Mặc định Khách mang đến | Bật Đưa đón */}
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+              Hình thức nhận bé
             </label>
-            <input
-              value={pickupAddress}
-              onChange={(e) => setPickupAddress(e.target.value)}
-              placeholder="Địa chỉ nhà khách"
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-base sm:text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
-            <input
-              value={mapLink}
-              onChange={(e) => setMapLink(e.target.value)}
-              placeholder="Link Google Maps (https://maps.app.goo.gl/...)"
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-base sm:text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setIsPickup(false)}
+                className={`btn-press flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold transition ${
+                  !isPickup
+                    ? "border-blue-600 bg-blue-600 text-white shadow-xs"
+                    : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                }`}
+              >
+                <Store className="h-3.5 w-3.5" />
+                Khách mang đến (Mặc định)
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPickup(true)}
+                className={`btn-press flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold transition ${
+                  isPickup
+                    ? "border-amber-500 bg-amber-500 text-white shadow-xs"
+                    : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                }`}
+              >
+                <Car className="h-3.5 w-3.5" />
+                Đưa đón tận nhà
+              </button>
+            </div>
+
+            {isPickup && (
+              <div className="space-y-2 pt-1">
+                <input
+                  value={pickupAddress}
+                  onChange={(e) => setPickupAddress(e.target.value)}
+                  placeholder="Địa chỉ nhà khách cần rước..."
+                  className="h-10 w-full rounded-lg border border-amber-200 bg-white px-3 text-base sm:text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+                <input
+                  value={mapLink}
+                  onChange={(e) => setMapLink(e.target.value)}
+                  placeholder="Link Google Maps (https://maps.app.goo.gl/...)"
+                  className="h-10 w-full rounded-lg border border-amber-200 bg-white px-3 text-base sm:text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+            )}
           </div>
 
           <button

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   CheckCircle2,
   ClipboardList,
+  Copy,
   Download,
   Edit3,
   ExternalLink,
@@ -64,6 +65,7 @@ interface InvoicesViewProps {
     }
   ) => Promise<void>;
   onDeleteInvoice: (invoiceId: string) => Promise<void>;
+  onCopyInvoiceToPos: (invoice: InvoiceRecord) => void;
   onNavigateToCustomer?: (customerId: string) => void;
   onNavigateToCashflow?: (cashflowId: string) => void;
 }
@@ -90,6 +92,7 @@ export default function InvoicesView({
   onConvertOrderToInvoice,
   onUpdateInvoice,
   onDeleteInvoice,
+  onCopyInvoiceToPos,
   onNavigateToCustomer,
   onNavigateToCashflow,
 }: InvoicesViewProps) {
@@ -101,6 +104,8 @@ export default function InvoicesView({
   const [search, setSearch] = useState("");
 
   const [detailInvoice, setDetailInvoice] = useState<InvoiceRecord | null>(null);
+  const [copyTargetInvoice, setCopyTargetInvoice] =
+    useState<InvoiceRecord | null>(null);
   const [printInvoice, setPrintInvoice] = useState<InvoiceRecord | null>(null);
   const [printSize, setPrintSize] = useState<"k80" | "a5">("k80");
 
@@ -442,6 +447,14 @@ export default function InvoicesView({
                     <Eye className="h-3.5 w-3.5" />
                     Chi tiết
                   </button>
+                  <button
+                    onClick={() => setCopyTargetInvoice(inv)}
+                    title="Sao chép sang POS để tính tiền tiếp (VD: bé chích liên tục)"
+                    className="btn-press inline-flex items-center gap-1 whitespace-nowrap rounded-xl border border-violet-200 bg-violet-50 px-2.5 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-100 dark:border-violet-900 dark:bg-violet-950/60 dark:text-violet-300"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    Sao chép
+                  </button>
                   {canEdit && (
                     <button
                       onClick={() => openEditModal(inv)}
@@ -623,6 +636,17 @@ export default function InvoicesView({
             )}
 
             <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => {
+                  const inv = detailInvoice;
+                  setDetailInvoice(null);
+                  setCopyTargetInvoice(inv);
+                }}
+                className="btn-press inline-flex items-center justify-center gap-1 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2.5 text-xs font-bold text-violet-700 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-300"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Sao chép HĐ
+              </button>
               {canEdit && (
                 <button
                   onClick={() => {
@@ -656,6 +680,76 @@ export default function InvoicesView({
                 className="btn-press flex-1 rounded-xl bg-blue-600 py-2.5 text-xs font-bold text-white hover:bg-blue-700"
               >
                 Mở giao diện In bill
+              </button>
+            </div>
+          </div>
+        )}
+      </SpringModal>
+
+      {/* Modal Xác nhận Sao chép Hóa đơn → chuyển sang POS Bán hàng */}
+      <SpringModal
+        open={Boolean(copyTargetInvoice)}
+        onClose={() => setCopyTargetInvoice(null)}
+        title="Sao chép tạo hóa đơn mới"
+      >
+        {copyTargetInvoice && (
+          <div className="space-y-4 text-xs">
+            <div className="rounded-xl border border-violet-200 bg-violet-50/70 p-3.5 text-violet-950 dark:border-violet-900/60 dark:bg-violet-950/40 dark:text-violet-100">
+              <p className="font-bold">
+                Tạo hóa đơn mới giống hóa đơn {copyTargetInvoice.invoiceCode}?
+              </p>
+              <p className="mt-1 text-[11px] opacity-85">
+                Hệ thống sẽ mở trang <strong>POS Bán hàng</strong> với đầy đủ
+                thông tin khách hàng và danh sách thuốc/dịch vụ/hàng hóa tương
+                tự. Bạn có thể bấm thanh toán ngay hoặc thêm sản phẩm mới nếu
+                khách mua thêm.
+              </p>
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+              <p className="font-bold text-slate-800 dark:text-slate-100">
+                Khách hàng: {copyTargetInvoice.customerName}
+              </p>
+              <div className="max-h-40 space-y-1 overflow-y-auto border-t border-slate-100 pt-2 dark:border-slate-800">
+                {copyTargetInvoice.items.map((it, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300"
+                  >
+                    <span className="truncate">
+                      • {it.itemName} <strong>x{it.qty}</strong>
+                    </span>
+                    <span className="whitespace-nowrap font-semibold">
+                      {formatVnd(it.lineTotal)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="flex justify-between border-t border-slate-100 pt-2 font-extrabold text-blue-600 dark:border-slate-800 dark:text-blue-400">
+                <span>Tổng dự kiến:</span>
+                <span>{formatVnd(copyTargetInvoice.subtotal)}</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCopyTargetInvoice(null)}
+                className="btn-press rounded-xl border border-slate-200 bg-white py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = copyTargetInvoice;
+                  setCopyTargetInvoice(null);
+                  onCopyInvoiceToPos(target);
+                }}
+                className="btn-press inline-flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 py-2.5 text-xs font-bold text-white hover:bg-violet-700"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Đồng ý, sang POS
               </button>
             </div>
           </div>
